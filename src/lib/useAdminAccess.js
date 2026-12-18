@@ -14,6 +14,15 @@ const NO_ACCESS = { isStaff: false, roleNames: [], permissions: [] };
 export async function fetchAdminAccess(userId) {
   if (!userId) return NO_ACCESS;
 
+  // A blocked profile has no staff access (the database's has_permission applies the same rule)
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('status')
+    .eq('id', userId)
+    .maybeSingle();
+  if (profileError) throw profileError;
+  if (String(profile?.status ?? '').toLowerCase() === 'blocked') return NO_ACCESS;
+
   const { data, error } = await supabase
     .from('admin_user_roles')
     .select(`

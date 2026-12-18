@@ -10,7 +10,7 @@ import AuthLayout from "@/components/AuthLayout";
 import { useQueryClient } from "@tanstack/react-query";
 import { adminAccessKey, fetchAdminAccess } from "@/lib/useAdminAccess";
 
-const NO_ACCESS_MESSAGE = "This account does not have admin access.";
+const NO_ACCESS_MESSAGE = "This account does not have admin access, or it has been blocked.";
 
 export default function Login() {
   const navigate = useNavigate(); // NEW: Client-side routing to prevent reload race conditions

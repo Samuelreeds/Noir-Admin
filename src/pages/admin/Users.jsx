@@ -285,9 +285,15 @@ export default function Users() {
                       </div>
                     </td>
                     <td className="px-6 py-4 text-center">
-                      <span className="bg-slate-900 text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-widest">
-                        Active
-                      </span>
+                      {String(u.status ?? '').toLowerCase() === 'blocked' ? (
+                        <span className="bg-red-600 text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-widest">
+                          Blocked
+                        </span>
+                      ) : (
+                        <span className="bg-slate-900 text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-widest">
+                          Active
+                        </span>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-3">
