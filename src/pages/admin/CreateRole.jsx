@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { Save, X, ShieldAlert } from 'lucide-react';
-import { useAuth } from '@/lib/AuthContext';
+import { adminAccessKey, useAdminAccess } from '@/lib/useAdminAccess';
 
 export default function CreateRole() {
   const { id } = useParams();
@@ -12,28 +12,13 @@ export default function CreateRole() {
   const queryClient = useQueryClient();
   const isEditing = Boolean(id);
 
-  const { user } = useAuth();
-  const actualUser = user?.email ? user : user?.user;
-
   const [form, setForm] = useState({ name: '', description: '', is_active: true });
   const [selectedPerms, setSelectedPerms] = useState([]);
 
-  const { data: myRoleName } = useQuery({
-    queryKey: ['my-role', actualUser?.id],
-    queryFn: async () => {
-      if (!actualUser?.id) return null;
-      const { data } = await supabase
-        .from('admin_user_roles')
-        .select('admin_roles(name)')
-        .eq('user_id', actualUser.id)
-        .single();
-      return data?.admin_roles?.name || null;
-    },
-    enabled: !!actualUser?.id
-  });
-
-  const isOwner = actualUser?.email && ['jackstyle4@gmail.com', 'noirmtd@gmail.com', 'admin@testing.com'].includes(actualUser.email.toLowerCase());
-  const isSuperAdmin = isOwner || myRoleName === 'SUPER_ADMIN';
+  // Creating/editing roles and their permission mappings needs roles:manage
+  // (enforced in the database by RLS on admin_roles / admin_role_permissions).
+  const { userId, hasPermission } = useAdminAccess();
+  const canManageRoles = hasPermission('roles', 'manage');
 
   const { data: allPermissions = [] } = useQuery({
     queryKey: ['admin-permissions'],
@@ -58,8 +43,9 @@ export default function CreateRole() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (!canManageRoles) throw new Error("Permission denied: You cannot manage roles.");
       let roleId = id;
-      
+
       if (isEditing) {
         const { error } = await supabase.from('admin_roles').update(form).eq('id', roleId);
         if (error) throw error;
@@ -69,19 +55,20 @@ export default function CreateRole() {
         roleId = data.id;
       }
 
-      if (isSuperAdmin) {
-        await supabase.from('admin_role_permissions').delete().eq('role_id', roleId);
-        
-        if (selectedPerms.length > 0) {
-          const mappingRows = selectedPerms.map(permId => ({ role_id: roleId, permission_id: permId }));
-          const { error: mapError } = await supabase.from('admin_role_permissions').insert(mappingRows);
-          if (mapError) throw mapError;
-        }
+      const { error: clearError } = await supabase.from('admin_role_permissions').delete().eq('role_id', roleId);
+      if (clearError) throw clearError;
+
+      if (selectedPerms.length > 0) {
+        const mappingRows = selectedPerms.map(permId => ({ role_id: roleId, permission_id: permId }));
+        const { error: mapError } = await supabase.from('admin_role_permissions').insert(mappingRows);
+        if (mapError) throw mapError;
       }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-roles'] });
-      navigate('/admin/roles');
+      // Your own menus may change if you edited a role you hold
+      queryClient.invalidateQueries({ queryKey: adminAccessKey(userId) });
+      navigate('/roles');
     },
     onError: (err) => alert('Failed to save role: ' + err.message)
   });
@@ -93,7 +80,7 @@ export default function CreateRole() {
   }, {});
 
   const handleToggle = (permId) => {
-    if (!isSuperAdmin) return; 
+    if (!canManageRoles) return;
     setSelectedPerms(prev => prev.includes(permId) ? prev.filter(id => id !== permId) : [...prev, permId]);
   };
 
@@ -104,19 +91,19 @@ export default function CreateRole() {
           {isEditing ? 'Edit Role' : 'Create Role'}
         </h1>
         <div className="flex gap-2 w-full sm:w-auto">
-          <button onClick={() => navigate('/admin/roles')} className="flex-1 sm:flex-none bg-red-50 text-red-600 px-4 py-2.5 rounded-md flex items-center justify-center gap-2 hover:bg-red-100 transition-colors text-sm font-bold">
+          <button onClick={() => navigate('/roles')} className="flex-1 sm:flex-none bg-red-50 text-red-600 px-4 py-2.5 rounded-md flex items-center justify-center gap-2 hover:bg-red-100 transition-colors text-sm font-bold">
             <X size={16} strokeWidth={3} /> Discard
           </button>
-          <button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name} className="flex-1 sm:flex-none bg-slate-800 text-white px-4 py-2.5 rounded-md flex items-center justify-center gap-2 hover:bg-slate-700 transition-colors text-sm font-bold disabled:opacity-50">
+          <button onClick={() => saveMutation.mutate()} disabled={!canManageRoles || saveMutation.isPending || !form.name} className="flex-1 sm:flex-none bg-slate-800 text-white px-4 py-2.5 rounded-md flex items-center justify-center gap-2 hover:bg-slate-700 transition-colors text-sm font-bold disabled:opacity-50">
             <Save size={16} /> Save
           </button>
         </div>
       </div>
 
-      {!isSuperAdmin && (
+      {!canManageRoles && (
         <div className="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg flex items-center gap-3 text-sm mb-4">
           <ShieldAlert size={18} />
-          You are viewing this role as a standard Admin. Only a Super Admin can modify the assigned permissions.
+          You are viewing this role read-only. Changing roles or their permissions requires the roles:manage permission.
         </div>
       )}
 
@@ -153,17 +140,17 @@ export default function CreateRole() {
                 <h3 className="font-bold text-slate-800 capitalize mb-3 text-lg border-b border-slate-100 pb-1">{resource}</h3>
                 <div className="space-y-2">
                   {perms.map(perm => (
-                    <label key={perm.id} className={`flex items-start sm:items-center gap-3 group p-1.5 rounded -ml-1.5 ${isSuperAdmin ? 'cursor-pointer hover:bg-slate-50' : 'cursor-not-allowed opacity-60'}`}>
+                    <label key={perm.id} className={`flex items-start sm:items-center gap-3 group p-1.5 rounded -ml-1.5 ${canManageRoles ? 'cursor-pointer hover:bg-slate-50' : 'cursor-not-allowed opacity-60'}`}>
                       <div className="relative flex items-center pt-0.5 sm:pt-0">
                         <input 
                           type="checkbox" 
                           checked={selectedPerms.includes(perm.id)} 
                           onChange={() => handleToggle(perm.id)} 
-                          disabled={!isSuperAdmin}
+                          disabled={!canManageRoles}
                           className="peer sr-only" 
                         />
                         <div className="w-5 h-5 border-2 border-slate-300 rounded bg-white peer-checked:bg-slate-800 peer-checked:border-slate-800 peer-disabled:bg-slate-100 peer-disabled:border-slate-200 transition-colors flex items-center justify-center">
-                          {selectedPerms.includes(perm.id) && <svg className={`w-3.5 h-3.5 ${isSuperAdmin ? 'text-white' : 'text-slate-400'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>}
+                          {selectedPerms.includes(perm.id) && <svg className={`w-3.5 h-3.5 ${canManageRoles ? 'text-white' : 'text-slate-400'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>}
                         </div>
                       </div>
                       <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2">

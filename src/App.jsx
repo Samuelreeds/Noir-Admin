@@ -37,21 +37,15 @@ import AdminB2BQuotations from '@/pages/admin/B2BQuotations';
 import Login from '@/pages/Login';
 
 import {initGlobalErrorMonitor, AppErrorBoundary } from '@/lib/error-monitor';
+import { useAdminAccess } from '@/lib/useAdminAccess';
 
 initGlobalErrorMonitor();
 
-// --- ADMIN VERIFICATION LOGIC ---
-const getAdminEmails = () => {
-  const envEmails = import.meta.env.VITE_ADMIN_EMAILS || "";
-  return envEmails.split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
-};
-
-const ADMIN_EMAILS = getAdminEmails();
-
 const AdminApp = () => {
-  const { isLoadingAuth, authError, navigateToLogin, user } = useAuth();
+  const { isLoadingAuth, authError, navigateToLogin } = useAuth();
+  const { userId, isStaff, isLoading: accessLoading, isError: accessError, refetch } = useAdminAccess();
 
-  if (isLoadingAuth) {
+  if (isLoadingAuth || accessLoading) {
     return (
       <div className="fixed inset-0 flex items-center justify-center">
         <div className="w-8 h-8 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin"></div>
@@ -67,13 +61,19 @@ const AdminApp = () => {
     }
   }
 
-  const currentUser = user?.email ? user : user?.user;
-  const userEmail = currentUser?.email?.toLowerCase().trim();
-  const isRoleAdmin = currentUser?.user_metadata?.role === 'admin' || currentUser?.role === 'admin'; 
-  const isAdmin = currentUser && ((userEmail && ADMIN_EMAILS.includes(userEmail)) || isRoleAdmin);
+  // Couldn't verify access (e.g. network error): don't sign the user out, let them retry
+  if (userId && accessError) {
+    return (
+      <div className="fixed inset-0 flex flex-col items-center justify-center gap-3 text-sm text-slate-600">
+        <p>Could not verify your admin access.</p>
+        <button onClick={() => refetch()} className="px-4 py-2 rounded-md bg-slate-800 text-white">Retry</button>
+      </div>
+    );
+  }
 
-  // If someone logs in but isn't an admin, force them back to the login screen
-  if (!isAdmin) {
+  // Only users with an active admin role assignment get the admin UI.
+  // Everyone else goes to the login screen (which signs non-staff out).
+  if (!userId || !isStaff) {
     return (
       <Routes>
         <Route path="*" element={<Navigate to="/login" replace />} />

@@ -7,18 +7,31 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LogIn, Mail, Lock, Loader2 } from "lucide-react";
 import AuthLayout from "@/components/AuthLayout";
+import { useQueryClient } from "@tanstack/react-query";
+import { adminAccessKey, fetchAdminAccess } from "@/lib/useAdminAccess";
 
-// --- ADMIN EMAILS LIST (Fetched from .env) ---
-const getAdminEmails = () => {
-  const envEmails = import.meta.env.VITE_ADMIN_EMAILS || "";
-  // Splits the comma-separated string, removes extra spaces, and converts to lowercase
-  return envEmails.split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
-};
-
-const ADMIN_EMAILS = getAdminEmails();
+const NO_ACCESS_MESSAGE = "This account does not have admin access.";
 
 export default function Login() {
   const navigate = useNavigate(); // NEW: Client-side routing to prevent reload race conditions
+  const queryClient = useQueryClient();
+
+  // Admin access = an active role assignment in admin_user_roles (not email, not metadata).
+  // Staff go to the dashboard; anyone else is signed out and shown an error.
+  const routeAfterSignIn = async (/** @type {string} */ userId) => {
+    const access = await queryClient.fetchQuery({
+      queryKey: adminAccessKey(userId),
+      queryFn: () => fetchAdminAccess(userId),
+      staleTime: 0,
+    });
+    if (access.isStaff) {
+      navigate("/", { replace: true });
+      return true;
+    }
+    await supabase.auth.signOut();
+    queryClient.removeQueries({ queryKey: adminAccessKey(userId) });
+    return false;
+  };
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -40,11 +53,11 @@ export default function Login() {
     const checkExistingSession = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user) {
-        const userEmail = session.user.email?.toLowerCase().trim() || "";
-        if (ADMIN_EMAILS.includes(userEmail) || session.user.user_metadata?.role === 'admin') {
-          navigate("/admin", { replace: true });
-        } else {
-          navigate("/", { replace: true });
+        try {
+          const ok = await routeAfterSignIn(session.user.id);
+          if (!ok) setError(NO_ACCESS_MESSAGE);
+        } catch {
+          setError("Could not verify admin access. Please try again.");
         }
       }
     };
@@ -62,14 +75,13 @@ export default function Login() {
       });
       if (signInError) throw signInError;
       
-      // Route based on email address using React Router
-      const userEmail = data.user?.email?.toLowerCase().trim() || email.toLowerCase().trim();
-      if (ADMIN_EMAILS.includes(userEmail) || data.user?.user_metadata?.role === 'admin') {
-        navigate("/admin", { replace: true });
-      } else {
-        navigate("/", { replace: true });
+      // Route based on the user's real admin role assignment
+      const ok = await routeAfterSignIn(data.user.id);
+      if (!ok) {
+        setError(NO_ACCESS_MESSAGE);
+        setLoading(false);
       }
-      
+
     } catch (/** @type {any} */ err) {
       setError(err.message || "Invalid email or password");
       setLoading(false); // Only stop loading if there's an error, otherwise let the redirect happen
@@ -95,14 +107,13 @@ export default function Login() {
 
       if (signInError) throw signInError;
       
-      // Route based on Telegram's connected email address using React Router
-      const userEmail = authData.user?.email?.toLowerCase().trim() || data.email.toLowerCase().trim();
-      if (ADMIN_EMAILS.includes(userEmail) || authData.user?.user_metadata?.role === 'admin') {
-        navigate("/admin", { replace: true });
-      } else {
-        navigate("/", { replace: true });
+      // Route based on the user's real admin role assignment
+      const ok = await routeAfterSignIn(authData.user.id);
+      if (!ok) {
+        setError(NO_ACCESS_MESSAGE);
+        setLoading(false);
       }
-      
+
     } catch (err) {
       console.error("Telegram Auth Error:", err);
       setError(err.message || "Failed to authenticate with Telegram. Please try again.");

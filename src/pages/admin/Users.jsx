@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { createClient } from '@supabase/supabase-js';
 import { Edit, Trash2, Plus, X, ShieldAlert } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
+import { useAdminAccess } from '@/lib/useAdminAccess';
 
 export default function Users() {
   const queryClient = useQueryClient();
@@ -23,51 +24,27 @@ export default function Users() {
     role_id: ''
   });
 
-  // 1. Fetch Current User's Strict Permissions
-  const { data: userPermissions = [], isLoading: permsLoading } = useQuery({
-    queryKey: ['my-permissions', actualUser?.id],
-    queryFn: async () => {
-      if (!actualUser?.id) return [];
-      const { data, error } = await supabase
-        .from('admin_user_roles')
-        .select(`
-          admin_roles (
-            name,
-            admin_role_permissions (
-              admin_permissions (
-                resource,
-                action
-              )
-            )
-          )
-        `)
-        .eq('user_id', actualUser.id)
-        .single();
+  // 1. Current user's permissions, from their active role assignment(s) only
+  const { hasPermission, isLoading: permsLoading } = useAdminAccess();
 
-      if (error && error.code !== 'PGRST116') return [];
+  // --- STRICT RBAC FLAGS (UI only; the database enforces the same rules) ---
+  const canRead = hasPermission('users', 'read');
+  const canCreate = hasPermission('users', 'create');
+  const canUpdate = hasPermission('users', 'update');
+  const canDelete = hasPermission('users', 'delete');
+  // Changing admin_user_roles needs users:assign_role (RLS) AND roles:manage (enforce_role_management trigger)
+  const canAssignRole = hasPermission('users', 'assign_role') && hasPermission('roles', 'manage');
+  const hasFullUserAccess = canCreate && canUpdate && canDelete && canAssignRole;
 
-      const roleName = data?.admin_roles?.name;
-      const isOwner = ['jackstyle4@gmail.com', 'noirmtd@gmail.com', 'admin@testing.com'].includes(actualUser.email.toLowerCase());
-      
-      if (isOwner || roleName === 'SUPER_ADMIN') {
-        return ['SUPER_ADMIN']; 
-      }
-
-      const perms = data?.admin_roles?.admin_role_permissions?.map(rp => rp.admin_permissions) || [];
-      return perms.map(p => `${p.resource}:${p.action}`);
-    },
-    enabled: !!actualUser?.id,
-    staleTime: 5 * 60 * 1000
-  });
-
-  // --- STRICT RBAC FLAGS ---
-  const hasAccess = (action) => userPermissions.includes('SUPER_ADMIN') || userPermissions.includes(`users:${action}`);
-  
-  const canRead = hasAccess('read');
-  const canCreate = hasAccess('create');
-  const canUpdate = hasAccess('update');
-  const canDelete = hasAccess('delete');
-  const canAssignRole = hasAccess('assign_role');
+  // Replace a user's role assignment, surfacing any database error instead of ignoring it
+  const replaceUserRole = async (userId, roleId) => {
+    const { error: deleteError } = await supabase.from('admin_user_roles').delete().eq('user_id', userId);
+    if (deleteError) throw deleteError;
+    if (roleId) {
+      const { error: insertError } = await supabase.from('admin_user_roles').insert({ user_id: userId, role_id: roleId });
+      if (insertError) throw insertError;
+    }
+  };
 
   // 2. Fetch Admin Roles for Dropdowns
   const { data: roles = [] } = useQuery({
@@ -97,8 +74,11 @@ export default function Users() {
         
       if (rolesError) throw rolesError;
 
+      // List = staff profiles: anyone with a role assignment, plus profiles marked 'admin'
+      // that have no role yet (so newly created staff still appear). Display only, not access.
+      const assignedIds = new Set((rolesData || []).map(r => r.user_id));
       const mergedUsers = (profilesData || [])
-        .filter(profile => profile.role?.toLowerCase() === 'admin')
+        .filter(profile => assignedIds.has(profile.id) || profile.role?.toLowerCase() === 'admin')
         .map(profile => ({
           ...profile,
           admin_user_roles: (rolesData || []).filter(r => r.user_id === profile.id)
@@ -113,11 +93,8 @@ export default function Users() {
   const assignRoleMutation = useMutation({
     mutationFn: async ({ userId, roleId }) => {
       if (!canAssignRole) throw new Error("Permission denied: You cannot assign roles.");
-      await supabase.from('admin_user_roles').delete().eq('user_id', userId);
-      if (roleId) {
-        const { error } = await supabase.from('admin_user_roles').insert({ user_id: userId, role_id: roleId });
-        if (error) throw error;
-      }
+      if (userId === actualUser?.id) throw new Error("You cannot change your own role.");
+      await replaceUserRole(userId, roleId);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
     onError: (err) => alert('Failed to assign role: ' + err.message)
@@ -168,12 +145,9 @@ export default function Users() {
         if (error) throw error;
       }
 
-      // Sync custom role if permitted
-      if (canAssignRole) {
-        await supabase.from('admin_user_roles').delete().eq('user_id', userId);
-        if (form.role_id) {
-          await supabase.from('admin_user_roles').insert({ user_id: userId, role_id: form.role_id });
-        }
+      // Sync custom role if permitted (never for your own account; the database blocks that too)
+      if (canAssignRole && userId !== actualUser?.id) {
+        await replaceUserRole(userId, form.role_id);
       }
     },
     onSuccess: () => {
@@ -249,7 +223,7 @@ export default function Users() {
         )}
       </div>
 
-      {!userPermissions.includes('SUPER_ADMIN') && (
+      {!hasFullUserAccess && (
         <div className="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg flex items-center gap-3 text-sm mb-4">
           <ShieldAlert size={18} />
           Your access is restricted by your role permissions. Certain actions may be hidden.
@@ -284,8 +258,8 @@ export default function Users() {
                     <td className="px-6 py-4 text-slate-500">{u.email}</td>
                     <td className="px-6 py-4 font-semibold text-slate-700 uppercase">{u.role || 'user'}</td>
                     <td className="px-6 py-4">
-                      {canAssignRole ? (
-                        <select 
+                      {canAssignRole && u.id !== actualUser?.id ? (
+                        <select
                           value={currentRoleId}
                           onChange={(e) => assignRoleMutation.mutate({ userId: u.id, roleId: e.target.value })}
                           disabled={assignRoleMutation.isPending}
@@ -403,7 +377,7 @@ export default function Users() {
                 </div>
               )}
 
-              {canAssignRole && (
+              {canAssignRole && selectedUser?.id !== actualUser?.id && (
                 <div>
                   <label className="block text-sm font-bold text-slate-800 mb-1.5">Assigned Role</label>
                   <select 

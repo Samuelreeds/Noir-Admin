@@ -2,8 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, Outlet, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/lib/supabase";
+import { useAdminAccess } from "@/lib/useAdminAccess";
 import { 
   LayoutDashboard, ShoppingCart, CreditCard, Users, 
   Package, Settings, LogOut, ChevronDown, ChevronRight, Shield, FileText, Briefcase
@@ -18,57 +17,12 @@ export default function AdminLayout() {
   const [openMenus, setOpenMenus] = useState({ products: false, webSetting: true, generalSetup: true, role: true, b2b: false });
 
   const actualUser = user?.email ? user : user?.user;
-  
-  const { data: userPermissions = [], isLoading: permsLoading } = useQuery({
-    queryKey: ['my-permissions', actualUser?.id],
-    queryFn: async () => {
-      if (!actualUser?.id) return [];
 
-      const { data, error } = await supabase
-        .from('admin_user_roles')
-        .select(`
-          admin_roles (
-            name,
-            admin_role_permissions (
-              admin_permissions (
-                resource,
-                action
-              )
-            )
-          )
-        `)
-        .eq('user_id', actualUser.id)
-        .single();
-
-      if (error && error.code !== 'PGRST116') {
-        console.error("Error fetching permissions:", error);
-        return [];
-      }
-
-      const roleName = data?.admin_roles?.name;
-      
-      // --- PHASE 4 SECURITY PATCH ---
-      // Replaced hardcoded test identities with secure environment variable mapping
-      const adminEmailsEnv = import.meta.env.VITE_ADMIN_EMAILS || "";
-      const adminEmails = adminEmailsEnv.split(",").map((/** @type {string} */ e) => e.trim().toLowerCase());
-      const isOwner = actualUser?.email && adminEmails.includes(actualUser.email.toLowerCase());
-      // ------------------------------
-      
-      if (isOwner || roleName === 'SUPER_ADMIN') {
-        return ['SUPER_ADMIN']; 
-      }
-
-      const perms = data?.admin_roles?.admin_role_permissions?.map((/** @type {any} */ rp) => rp.admin_permissions) || [];
-      return perms.map((/** @type {any} */ p) => `${p.resource}:${p.action}`);
-    },
-    enabled: !!actualUser?.id,
-    staleTime: 5 * 60 * 1000 
-  });
-
-  const hasAccess = (/** @type {string} */ resource, /** @type {string} */ action = 'read') => {
-    if (userPermissions.includes('SUPER_ADMIN')) return true;
-    return userPermissions.includes(`${resource}:${action}`);
-  };
+  // Menu visibility follows the permissions actually mapped to the user's active role(s).
+  // No email/owner bypass and no role-name bypass: SUPER_ADMIN sees what SUPER_ADMIN holds.
+  const { hasPermission, isLoading: permsLoading } = useAdminAccess();
+  const hasAccess = (/** @type {string} */ resource, /** @type {string} */ action = 'read') =>
+    hasPermission(resource, action);
 
   useEffect(() => {
     const handleKeyDown = (/** @type {KeyboardEvent} */ e) => {
