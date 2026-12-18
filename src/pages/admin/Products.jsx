@@ -154,6 +154,19 @@ export default function Products() {
     staleTime: 5 * 60 * 1000,
   });
 
+  // Variant cost lives in the staff-only product_variant_costs table (not on the public variant row)
+  const { data: variantCosts = {} } = useQuery({
+    queryKey: ['admin-variant-costs'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('product_variant_costs').select('variant_id, cost');
+      if (error) throw error;
+      const costMap = {};
+      data?.forEach(c => { costMap[c.variant_id] = c.cost; });
+      return costMap;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
   const { data: stockBalances = {} } = useQuery({
     queryKey: ['admin-variant-stock-balances', form.id],
     enabled: !!form.id,
@@ -222,6 +235,8 @@ export default function Products() {
       const variantsToUpdate = [];
       const variantsToInsert = [];
       const currentVariantIds = [];
+      const costRows = [];          // { variant_id, cost } for existing variants
+      const newVariantCostBySku = {}; // cost for new variants, matched to their id after insert
 
       for (let i = 0; i < form.variants.length; i++) {
         const v = form.variants[i];
@@ -234,16 +249,18 @@ export default function Products() {
           scent: v.name || v.scent || null, 
           price: parseFloat(v.price) || 0,
           discount_price: v.discount_price ? parseFloat(v.discount_price) : null,
-          cost: parseFloat(v.cost) || 0,
           is_active: v.is_active,
           images: vFinalImages.length > 0 ? vFinalImages : null
         };
-        
+        const variantCost = parseFloat(v.cost) || 0;
+
         if (v.id) {
           variantsToUpdate.push({ ...variantObj, id: v.id });
           currentVariantIds.push(v.id);
+          costRows.push({ variant_id: v.id, cost: variantCost });
         } else {
           variantsToInsert.push(variantObj);
+          newVariantCostBySku[v.sku] = variantCost;
         }
       }
 
@@ -264,12 +281,24 @@ export default function Products() {
         if (error) throw new Error(error.code === '23505' ? 'Duplicate SKU detected.' : error.message);
       }
       if (variantsToInsert.length > 0) {
-        const { error } = await supabase.from('product_variants').insert(variantsToInsert);
+        const { data: inserted, error } = await supabase.from('product_variants').insert(variantsToInsert).select('id, sku');
         if (error) throw new Error(error.code === '23505' ? 'Duplicate SKU detected.' : error.message);
+        (inserted || []).forEach(row => {
+          if (row.sku in newVariantCostBySku) costRows.push({ variant_id: row.id, cost: newVariantCostBySku[row.sku] });
+        });
+      }
+
+      // 4. Save costs to the staff-only table
+      if (costRows.length > 0) {
+        const { error: costError } = await supabase
+          .from('product_variant_costs')
+          .upsert(costRows.map(c => ({ ...c, updated_at: new Date().toISOString() })), { onConflict: 'variant_id' });
+        if (costError) throw new Error('Variants saved, but cost could not be saved: ' + costError.message);
       }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-products-variants-list'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-variant-costs'] });
       setView('list');
       setForm(defaultForm);
     },
@@ -350,7 +379,7 @@ export default function Products() {
               scent: v.scent || '',
               price: v.price !== null && v.price !== undefined ? v.price : '',
               discount_price: v.discount_price !== null && v.discount_price !== undefined ? v.discount_price : '',
-              cost: v.cost !== null && v.cost !== undefined ? v.cost : '',
+              cost: variantCosts[v.id] ?? (v.cost !== null && v.cost !== undefined ? v.cost : ''),
               ordering: v.ordering || 0,
               is_active: v.is_active !== false,
               stock_balance: 0, 
