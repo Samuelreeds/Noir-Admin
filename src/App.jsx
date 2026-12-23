@@ -23,7 +23,6 @@ import AdminWebSetup from '@/pages/admin/WebSetup';
 import AdminStorefrontContent from '@/pages/admin/StorefrontContent';
 import AdminRoles from '@/pages/admin/Roles';
 import AdminCreateRole from '@/pages/admin/CreateRole';
-import AdminPermissions from '@/pages/admin/Permissions';
 import AdminUsers from '@/pages/admin/Users';
 import AdminActivityLogs from '@/pages/admin/ActivityLogs';
 import AdminSecurity from '@/pages/admin/Security';
@@ -36,6 +35,7 @@ import AdminB2BQuotations from '@/pages/admin/B2BQuotations';
 
 // Auth Imports
 import Login from '@/pages/Login';
+import SetPassword from '@/pages/SetPassword';
 
 import {initGlobalErrorMonitor, AppErrorBoundary } from '@/lib/error-monitor';
 import { useAdminAccess } from '@/lib/useAdminAccess';
@@ -111,7 +111,7 @@ const AdminApp = () => {
         <Route path="roles" element={<AdminRoles />} />
         <Route path="roles/create" element={<AdminCreateRole />} />
         <Route path="roles/:id" element={<AdminCreateRole />} />
-        <Route path="permissions" element={<AdminPermissions />} />
+        <Route path="permissions" element={<Navigate to="/roles" replace />} /> {/* merged into Roles */}
         <Route path="users" element={<AdminUsers />} />
         <Route path="activity-logs" element={<AdminActivityLogs />} />
         <Route path="security" element={<AdminSecurity />} />
@@ -132,6 +132,7 @@ export default function App() {
             <ScrollToTop />
             <Routes>
               <Route path="/login" element={<Login />} />
+              <Route path="/set-password" element={<SetPassword />} />
               <Route path="/*" element={<AdminApp />} />
             </Routes>
           </Router>

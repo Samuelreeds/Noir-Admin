@@ -20,3 +20,9 @@ entrypoint = "./functions/telegram-notification/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/telegram-notification/*.html" ]
+
+[functions.admin-users]
+enabled = true
+# The caller's sign-in token is required; the function also re-checks their permissions.
+verify_jwt = true
+entrypoint = "./functions/admin-users/index.ts"

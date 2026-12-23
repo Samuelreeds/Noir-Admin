@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { useAdminAccess } from "@/lib/useAdminAccess";
 import { 
   LayoutDashboard, ShoppingCart, CreditCard, Users, 
-  Package, Settings, LogOut, ChevronDown, ChevronRight, Shield, FileText, Briefcase, Menu, X
+  Package, Settings, LogOut, ChevronDown, ChevronRight, FileText, Briefcase, Menu, X, UserCog
 } from "lucide-react";
 
 export default function AdminLayout() {
@@ -14,7 +14,7 @@ export default function AdminLayout() {
   const [searchParams] = useSearchParams();
   const { user, logout } = useAuth();
   
-  const [openMenus, setOpenMenus] = useState({ products: false, webSetting: true, role: true, b2b: false });
+  const [openMenus, setOpenMenus] = useState({ products: false, webSetting: true, staffAccess: true, b2b: false });
   const [mobileNavOpen, setMobileNavOpen] = useState(false); // sidebar drawer below the md breakpoint
 
   // Close the drawer after navigating
@@ -35,6 +35,9 @@ export default function AdminLayout() {
   const { hasPermission, isLoading: permsLoading } = useAdminAccess();
   const hasAccess = (/** @type {string} */ resource, /** @type {string} */ action = 'read') =>
     hasPermission(resource, action);
+  const canSeeCustomers = hasAccess('customers') || hasAccess('users');
+  const canSeeStaff = hasAccess('users');
+  const canSeeRoles = hasAccess('roles') || hasAccess('roles', 'manage');
 
   useEffect(() => {
     const handleKeyDown = (/** @type {KeyboardEvent} */ e) => {
@@ -138,7 +141,7 @@ export default function AdminLayout() {
             </Link>
           )}
           
-          {hasAccess('users') && (
+          {canSeeCustomers && (
             <Link to="/customers" className={navItemClass("/customers")}>
               <Users size={18} /> Customer
             </Link>
@@ -160,26 +163,22 @@ export default function AdminLayout() {
             </div>
           )}
 
-          {hasAccess('users') && (
-            <Link to="/users" className={navItemClass("/users")}>
-              <Users size={18} /> User Management
-            </Link>
-          )}
-
-          {hasAccess('roles') && (
-            <div>
-              <button onClick={() => toggleMenu('role')} className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-50">
-                <div className="flex items-center gap-3"><Shield size={18} /> Role</div>
-                {openMenus.role ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-              </button>
-              {openMenus.role && (
-                <div className="bg-slate-50 py-1 border-y border-slate-100">
-                  <Link to="/roles" className={activeSubClass('/roles')}>— Roles</Link>
-                  <Link to="/permissions" className={activeSubClass('/permissions')}>— Permissions</Link>
-                </div>
-              )}
-            </div>
-          )}
+          {/* Staff & Access: who can sign in to this portal and what they can do.
+              Security (your own two-factor) is open to every staff member. */}
+          <div>
+            <button onClick={() => toggleMenu('staffAccess')} className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-50">
+              <div className="flex items-center gap-3"><UserCog size={18} /> Staff &amp; Access</div>
+              {openMenus.staffAccess ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </button>
+            {openMenus.staffAccess && (
+              <div className="bg-slate-50 py-1 border-y border-slate-100">
+                {canSeeStaff && <Link to="/users" className={activeSubClass('/users')}>— Staff accounts</Link>}
+                {canSeeRoles && <Link to="/roles" className={activeSubClass('/roles')}>— Roles &amp; permissions</Link>}
+                {(canSeeStaff || canSeeRoles) && <Link to="/activity-logs" className={activeSubClass('/activity-logs')}>— Activity log</Link>}
+                <Link to="/security" className={activeSubClass('/security')}>— Security (2FA)</Link>
+              </div>
+            )}
+          </div>
 
           {hasAccess('settings') && (
             <div>

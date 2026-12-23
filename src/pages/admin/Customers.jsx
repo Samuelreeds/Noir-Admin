@@ -1,8 +1,11 @@
 // @ts-nocheck
 import React, { useState, useEffect } from 'react';
-import { RefreshCcw, Download, Search, Eye, Trash2, Ban, ChevronLeft, ChevronRight, X, Unlock, ArrowLeft, ExternalLink, Package } from 'lucide-react';
+import { RefreshCcw, Download, Search, Eye, Trash2, Ban, ChevronLeft, ChevronRight, Unlock, ArrowLeft, ExternalLink, Package } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAdminAccess } from '@/lib/useAdminAccess';
+import { adminUsers, FUNCTION_MISSING } from '@/lib/staff-api';
+import { toast } from '@/components/ui/use-toast';
 
 const ITEMS_PER_PAGE = 20;
 const KHR_RATE = 4100;
@@ -17,8 +20,15 @@ export default function Customers() {
 
   const queryClient = useQueryClient();
 
+  // Customers have their own permission (release 9); the older users permission still works.
+  const { hasPermission } = useAdminAccess();
+  const canRead = hasPermission('customers', 'read') || hasPermission('users', 'read');
+  const canUpdate = hasPermission('customers', 'update') || hasPermission('users', 'update');
+  const canDelete = hasPermission('customers', 'delete') || hasPermission('users', 'delete');
+
   const { data: customers = [], isLoading, refetch, isFetching } = useQuery({
     queryKey: ['admin-customers-with-orders'],
+    enabled: canRead,
     queryFn: async () => {
       const { data: profiles, error: pError } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
       if (pError) throw pError;
@@ -26,7 +36,12 @@ export default function Customers() {
       const { data: orders, error: oError } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
       if (oError) throw oError;
 
-      return (profiles || []).map((/** @type {any} */ profile) => {
+      // Staff accounts live under Staff & Access, not here. If role assignments can't be read,
+      // the profile's own role flag still identifies staff.
+      const { data: roleRows } = await supabase.from('admin_user_roles').select('user_id');
+      const staffIds = new Set((roleRows || []).map((/** @type {any} */ r) => r.user_id));
+
+      return (profiles || []).filter((/** @type {any} */ p) => p.role !== 'admin' && !staffIds.has(p.id)).map((/** @type {any} */ profile) => {
         const userOrders = (orders || []).filter(o => o.user_id === profile.id);
         const totalSpend = userOrders.reduce((sum, o) => sum + (o.grand_total || 0), 0);
         return { ...profile, orders: userOrders, totalOrders: userOrders.length, totalSpend: totalSpend, status: profile.status || 'active' };
@@ -35,30 +50,46 @@ export default function Customers() {
     staleTime: 5 * 60 * 1000,
   });
 
+  // Deleting removes the sign-in as well as the profile, so it runs in the admin-users function.
+  // There is no profile-only fallback: that used to leave a login behind that could still sign in.
   const deleteMutation = useMutation({
     mutationFn: async (/** @type {string} */ id) => {
-      const { error } = await supabase.from('profiles').delete().eq('id', id);
-      if (error) throw error;
+      await adminUsers('delete', { user_id: id });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-customers-with-orders'] });
       setDeleteCustomer(null);
+      setViewCustomer(null);
+      toast({ title: 'Customer deleted', description: 'Their login and profile were removed.' });
     },
-    onError: (err) => { alert(`Error deleting customer: ${err.message}.`); }
+    onError: (err) => toast({ variant: 'destructive', title: 'Could not delete customer', description: err.message })
   });
 
+  // Blocking suspends the sign-in (admin-users function) and marks the profile blocked.
+  // Until the function is deployed, only the profile is marked.
   const toggleBlockMutation = useMutation({
     mutationFn: async (/** @type {{ id: string, currentStatus: string }} */ { id, currentStatus }) => {
-      const newStatus = currentStatus === 'blocked' ? 'active' : 'blocked';
-      const { error } = await supabase.from('profiles').update({ status: newStatus }).eq('id', id);
-      if (error) throw error;
+      const unblock = currentStatus === 'blocked';
+      try {
+        await adminUsers(unblock ? 'reactivate' : 'suspend', { user_id: id });
+        return { loginChanged: true, unblock };
+      } catch (err) {
+        if (err.message !== FUNCTION_MISSING) throw err;
+        const { data, error } = await supabase.from('profiles').update({ status: unblock ? 'active' : 'blocked' }).eq('id', id).select('id');
+        if (error) throw error;
+        if (!data?.length) throw new Error('You do not have permission to change this customer.');
+        return { loginChanged: false, unblock };
+      }
     },
-    onSuccess: () => {
+    onSuccess: ({ loginChanged, unblock }) => {
       queryClient.invalidateQueries({ queryKey: ['admin-customers-with-orders'] });
       setBlockCustomer(null);
-      if (viewCustomer) { setViewCustomer((/** @type {any} */ prev) => prev ? ({ ...prev, status: prev.status === 'blocked' ? 'active' : 'blocked' }) : null); }
+      if (viewCustomer) { setViewCustomer((/** @type {any} */ prev) => prev ? ({ ...prev, status: unblock ? 'active' : 'blocked' }) : null); }
+      toast(loginChanged
+        ? { title: unblock ? 'Customer unblocked' : 'Customer blocked', description: unblock ? 'They can sign in again.' : 'They can no longer sign in.' }
+        : { title: unblock ? 'Marked as active' : 'Marked as blocked', description: 'Only the profile was changed. Deploy the admin-users function to also stop or restore their sign-in.' });
     },
-    onError: (err) => alert(err.message)
+    onError: (err) => toast({ variant: 'destructive', title: 'Could not update customer', description: err.message })
   });
 
   const exportAllCustomersMutation = useMutation({
@@ -68,7 +99,7 @@ export default function Customers() {
       return data;
     },
     onSuccess: (dataToExport) => {
-      if (!dataToExport || dataToExport.length === 0) return alert("No data to export!");
+      if (!dataToExport || dataToExport.length === 0) return toast({ title: 'Nothing to export' });
       const headers = ['ID', 'Name', 'Email', 'Phone', 'Register At', 'Total Orders', 'Total Spend (USD)', 'Status'];
       const rows = dataToExport.map((/** @type {any} */ c) => {
         return [
@@ -81,7 +112,7 @@ export default function Customers() {
       const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.setAttribute('download', `customers_export_FULL_${new Date().toISOString().split('T')[0]}.csv`);
       document.body.appendChild(link); link.click(); document.body.removeChild(link);
     },
-    onError: (err) => alert("Export failed: " + err.message)
+    onError: (err) => toast({ variant: 'destructive', title: 'Export failed', description: err.message })
   });
 
   useEffect(() => { setCurrentPage(1); }, [searchQuery]);
@@ -115,6 +146,62 @@ export default function Customers() {
     if (!name) return colors[0];
     return colors[name.charCodeAt(0) % colors.length];
   };
+
+  // Confirmation dialogs, shared by the list and the customer detail view.
+  const modals = (
+    <>
+      {deleteCustomer && (
+        <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-6 text-center">
+              <div className="w-16 h-16 bg-rose-50 rounded-full flex items-center justify-center mx-auto mb-4"><Trash2 size={28} className="text-rose-500" /></div>
+              <h2 className="text-xl font-bold text-slate-900 mb-2">Delete Customer?</h2>
+              <p className="text-sm text-slate-500 mb-6">Are you sure you want to permanently delete <span className="font-semibold text-slate-800">{deleteCustomer.full_name || 'this customer'}</span>? Their login and profile are removed and this cannot be undone. To keep the account but stop sign-in, block it instead.</p>
+              <div className="flex justify-center gap-3">
+                <button onClick={() => setDeleteCustomer(null)} disabled={deleteMutation.isPending} className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors w-full">Cancel</button>
+                <button onClick={() => deleteMutation.mutate(deleteCustomer.id)} disabled={deleteMutation.isPending} className="px-5 py-2.5 text-sm font-medium bg-rose-600 text-white rounded-lg hover:bg-rose-700 transition-colors w-full flex items-center justify-center gap-2">
+                  {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {blockCustomer && (
+        <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-6 text-center">
+              <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 ${blockCustomer.status === 'blocked' ? 'bg-emerald-50 text-emerald-500' : 'bg-amber-50 text-amber-500'}`}>
+                {blockCustomer.status === 'blocked' ? <Unlock size={28} /> : <Ban size={28} />}
+              </div>
+              <h2 className="text-xl font-bold text-slate-900 mb-2">{blockCustomer.status === 'blocked' ? 'Unblock Customer?' : 'Block Customer?'}</h2>
+              <p className="text-sm text-slate-500 mb-6">
+                {blockCustomer.status === 'blocked' 
+                  ? `Are you sure you want to restore access for ${blockCustomer.full_name || 'this customer'}?` 
+                  : `Are you sure you want to block ${blockCustomer.full_name || 'this customer'}? They will no longer be able to sign in. You can unblock them later.`}
+              </p>
+              <div className="flex justify-center gap-3">
+                <button onClick={() => setBlockCustomer(null)} disabled={toggleBlockMutation.isPending} className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors w-full">Cancel</button>
+                <button onClick={() => toggleBlockMutation.mutate({ id: blockCustomer.id, currentStatus: blockCustomer.status })} disabled={toggleBlockMutation.isPending} className={`px-5 py-2.5 text-sm font-medium text-white rounded-lg transition-colors w-full flex items-center justify-center gap-2 ${blockCustomer.status === 'blocked' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700'}`}>
+                  {toggleBlockMutation.isPending ? 'Updating...' : blockCustomer.status === 'blocked' ? 'Unblock' : 'Block'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  if (!canRead) {
+    return (
+      <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 p-10 text-center">
+        <h1 className="text-lg font-semibold text-slate-900">No access to customers</h1>
+        <p className="text-sm text-slate-500 mt-1">Your role does not include viewing customers. Ask a super admin if you need it.</p>
+      </div>
+    );
+  }
 
   if (viewCustomer) {
     const displayName = viewCustomer.full_name || viewCustomer.email?.split('@')[0] || 'Unknown';
@@ -160,8 +247,8 @@ export default function Customers() {
                 <div className="flex flex-col gap-1"><span className="text-slate-500 font-medium text-xs">ID</span><span className="text-slate-700 font-mono text-[11px] bg-slate-50 p-1.5 rounded border border-slate-200 break-all">{viewCustomer.id}</span></div>
               </div>
 
-              <div className="pt-2 flex gap-2">
-                <button 
+              {(canUpdate || canDelete) && <div className="pt-2 flex gap-2">
+                {canUpdate && <button 
                   onClick={() => setBlockCustomer(viewCustomer)} 
                   className={`w-full py-2 px-3 rounded-lg text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 ${
                     isBlocked ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
@@ -169,15 +256,15 @@ export default function Customers() {
                 >
                   {isBlocked ? <Unlock size={14} /> : <Ban size={14} />}
                   {isBlocked ? 'Unblock Customer' : 'Block Customer'}
-                </button>
-                <button 
+                </button>}
+                {canDelete && <button 
                   onClick={() => setDeleteCustomer(viewCustomer)} 
                   className="py-2 px-3 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors flex items-center justify-center"
                   title="Delete Customer"
                 >
                   <Trash2 size={14} />
-                </button>
-              </div>
+                </button>}
+              </div>}
             </div>
           </div>
 
@@ -250,6 +337,7 @@ export default function Customers() {
             </div>
           </div>
         </div>
+        {modals}
       </div>
     );
   }
@@ -340,13 +428,13 @@ export default function Customers() {
                         <button onClick={() => setViewCustomer(customer)} className="p-1.5 hover:text-blue-600 transition-colors border border-transparent hover:border-slate-300 rounded" title="View Details">
                           <Eye size={16} />
                         </button>
-                        <button onClick={() => setDeleteCustomer(customer)} className="p-1.5 hover:text-red-600 transition-colors border border-transparent hover:border-slate-300 rounded" title="Delete">
+                        {canDelete && <button onClick={() => setDeleteCustomer(customer)} className="p-1.5 hover:text-red-600 transition-colors border border-transparent hover:border-slate-300 rounded" title="Delete">
                           <Trash2 size={16} />
-                        </button>
-                        <button onClick={() => setBlockCustomer(customer)} className="p-1.5 flex items-center gap-1 hover:text-amber-600 transition-colors border border-transparent hover:border-slate-300 rounded" title={isBlocked ? "Unblock" : "Block"}>
+                        </button>}
+                        {canUpdate && <button onClick={() => setBlockCustomer(customer)} className="p-1.5 flex items-center gap-1 hover:text-amber-600 transition-colors border border-transparent hover:border-slate-300 rounded" title={isBlocked ? "Unblock" : "Block"}>
                           {isBlocked ? <Unlock size={16} /> : <Ban size={16} />} 
                           <span className="text-xs">{isBlocked ? 'Unblock' : 'Block'}</span>
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -371,47 +459,7 @@ export default function Customers() {
         </div>
       </div>
 
-      {deleteCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-6 text-center">
-              <div className="w-16 h-16 bg-rose-50 rounded-full flex items-center justify-center mx-auto mb-4"><Trash2 size={28} className="text-rose-500" /></div>
-              <h2 className="text-xl font-bold text-slate-900 mb-2">Delete Customer?</h2>
-              <p className="text-sm text-slate-500 mb-6">Are you sure you want to permanently delete <span className="font-semibold text-slate-800">{deleteCustomer.full_name || 'this customer'}</span>? This action cannot be undone.</p>
-              <div className="flex justify-center gap-3">
-                <button onClick={() => setDeleteCustomer(null)} disabled={deleteMutation.isPending} className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors w-full">Cancel</button>
-                <button onClick={() => deleteMutation.mutate(deleteCustomer.id)} disabled={deleteMutation.isPending} className="px-5 py-2.5 text-sm font-medium bg-rose-600 text-white rounded-lg hover:bg-rose-700 transition-colors w-full flex items-center justify-center gap-2">
-                  {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {blockCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-6 text-center">
-              <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 ${blockCustomer.status === 'blocked' ? 'bg-emerald-50 text-emerald-500' : 'bg-amber-50 text-amber-500'}`}>
-                {blockCustomer.status === 'blocked' ? <Unlock size={28} /> : <Ban size={28} />}
-              </div>
-              <h2 className="text-xl font-bold text-slate-900 mb-2">{blockCustomer.status === 'blocked' ? 'Unblock Customer?' : 'Block Customer?'}</h2>
-              <p className="text-sm text-slate-500 mb-6">
-                {blockCustomer.status === 'blocked' 
-                  ? `Are you sure you want to restore access for ${blockCustomer.full_name || 'this customer'}?` 
-                  : `Are you sure you want to block ${blockCustomer.full_name || 'this customer'}? They will be marked as blocked in your database.`}
-              </p>
-              <div className="flex justify-center gap-3">
-                <button onClick={() => setBlockCustomer(null)} disabled={toggleBlockMutation.isPending} className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors w-full">Cancel</button>
-                <button onClick={() => toggleBlockMutation.mutate({ id: blockCustomer.id, currentStatus: blockCustomer.status })} disabled={toggleBlockMutation.isPending} className={`px-5 py-2.5 text-sm font-medium text-white rounded-lg transition-colors w-full flex items-center justify-center gap-2 ${blockCustomer.status === 'blocked' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700'}`}>
-                  {toggleBlockMutation.isPending ? 'Updating...' : blockCustomer.status === 'blocked' ? 'Unblock' : 'Block'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {modals}
 
     </div>
   );
