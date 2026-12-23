@@ -14,7 +14,7 @@ export default function AdminLayout() {
   const [searchParams] = useSearchParams();
   const { user, logout } = useAuth();
   
-  const [openMenus, setOpenMenus] = useState({ products: false, webSetting: true, generalSetup: true, role: true, b2b: false });
+  const [openMenus, setOpenMenus] = useState({ products: false, webSetting: true, role: true, b2b: false });
 
   const actualUser = user?.email ? user : user?.user;
 
@@ -49,7 +49,7 @@ export default function AdminLayout() {
 
   const currentTab = searchParams.get('tab') || '';
   const subItemClass = (/** @type {string} */ tabName) => `block px-12 py-2.5 text-sm transition-colors ${
-    currentTab === tabName ? "text-slate-900 font-semibold" : "text-slate-500 hover:text-slate-900"
+    location.pathname === '/web-setup' && currentTab === tabName ? "text-slate-900 font-semibold" : "text-slate-500 hover:text-slate-900"
   }`;
   
   const activeSubClass = (/** @type {string} */ path) => `block px-12 py-2.5 text-sm transition-colors ${
@@ -128,7 +128,7 @@ export default function AdminLayout() {
               </button>
               {openMenus.products && (
                 <div className="bg-slate-50 py-1 border-y border-slate-100">
-                  {["Product", "Category", "Product Type", "Advertisement", "Color", "Size", "Inventory"].map(sub => (
+                  {["Product", "Category", "Product Type", "Color", "Size", "Inventory"].map(sub => (
                     <Link key={sub} to={`/products/${sub.toLowerCase().replace(' ', '-')}`} className="block px-12 py-2.5 text-sm text-slate-500 hover:text-slate-900">— {sub}</Link>
                   ))}
                 </div>
@@ -166,28 +166,14 @@ export default function AdminLayout() {
               {openMenus.webSetting && (
                 <div className="bg-slate-50 py-1 border-y border-slate-100">
                   <Link to="/storefront-content" className={activeSubClass('/storefront-content')}>— Storefront Content</Link>
-                  <Link to="/web-setup?tab=about" className={subItemClass('about')}>— About Section</Link>
-                  <Link to="/web-setup?tab=contact" className={subItemClass('contact')}>— Footer & Contact</Link>
-                  <Link to="/web-setup?tab=filters" className={subItemClass('filters')}>— Store Filters</Link>
-                  <Link to="/web-setup?tab=shipping" className={subItemClass('shipping')}>— Shipping & Tax</Link>
+                  <Link to="/web-setup?tab=slider" className={subItemClass('slider')}>— Homepage Slider</Link>
+                  <Link to="/advertisement" className={activeSubClass('/advertisement')}>— Popup Advertisement</Link>
+                  <Link to="/web-setup?tab=shipping" className={subItemClass('shipping')}>— Shipping & Checkout</Link>
                 </div>
               )}
             </div>
           )}
 
-          {hasAccess('settings') && (
-            <div>
-              <button onClick={() => toggleMenu('generalSetup')} className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-50">
-                <div className="flex items-center gap-3"><Settings size={18} /> General Setup</div>
-                {openMenus.generalSetup ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-              </button>
-              {openMenus.generalSetup && (
-                <div className="bg-slate-50 py-1 border-y border-slate-100">
-                  <Link to="/web-setup?tab=slider" className={subItemClass('slider')}>— Slider</Link>
-                </div>
-              )}
-            </div>
-          )}
         </nav>
       </aside>
 

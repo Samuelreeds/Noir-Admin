@@ -1,8 +1,11 @@
 // @ts-nocheck
 import React, { useState, useEffect } from 'react';
-import { RefreshCcw, Download, Search, Plus, Trash2, Edit, X, ChevronLeft, ChevronRight, UploadCloud, Save, Image as ImageIcon } from 'lucide-react';
+import { RefreshCcw, Search, Plus, Trash2, Edit, X, ChevronLeft, ChevronRight, UploadCloud, Save, Image as ImageIcon } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { updateContent, updateStoreSettings } from '@/lib/site-content-api';
+
+const DELAY_KEY = 'home.ad_popup.delay_seconds'; // site_content setting the storefront reads
 
 const ITEMS_PER_PAGE = 20;
 
@@ -71,10 +74,34 @@ export default function Advertisement() {
 
   const updateGlobalSettings = useMutation({
     mutationFn: async (/** @type {boolean} */ enabled) => {
-      const { error } = await supabase.from('store_settings').upsert({ id: 1, ad_modal_enabled: enabled });
-      if (error) throw error;
+      const result = await updateStoreSettings({ ad_modal_enabled: enabled });
+      if (result.error) throw new Error(result.error);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-store-settings-ad'] }),
+    onError: (err) => alert(`Error: ${err.message}`)
+  });
+
+  // Seconds before the popup opens (site_content; null = storefront default)
+  const { data: delayRow } = useQuery({
+    queryKey: ['admin-ad-popup-delay'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('site_content').select('key, value_en, default_en').eq('key', DELAY_KEY).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+  });
+  const savedDelay = delayRow ? (delayRow.value_en ?? delayRow.default_en ?? '2') : '';
+  const [delayDraft, setDelayDraft] = useState(/** @type {string | null} */ (null));
+  const delayValue = delayDraft ?? savedDelay;
+
+  const saveDelay = useMutation({
+    mutationFn: async () => {
+      const n = Number(delayValue);
+      if (!Number.isFinite(n) || n < 0) throw new Error('Enter a number of seconds (0 or more).');
+      const result = await updateContent(DELAY_KEY, { value_en: String(n) });
+      if (result.error) throw new Error(result.error);
+    },
+    onSuccess: () => { setDelayDraft(null); queryClient.invalidateQueries({ queryKey: ['admin-ad-popup-delay'] }); },
     onError: (err) => alert(`Error: ${err.message}`)
   });
 
@@ -197,12 +224,34 @@ export default function Advertisement() {
                <h2 className="text-lg font-bold text-slate-800">Advertisement Popup Status</h2>
                <p className="text-sm text-slate-500">Enable this to show the top-ordered active advertisement as a popup on the storefront.</p>
              </div>
-             <div className="bg-white px-4 py-3 border border-slate-200 rounded-lg shadow-sm">
-               <ToggleSwitch 
-                 labelLeft={storeSettings?.ad_modal_enabled ? 'Popup Enabled' : 'Popup Disabled'} 
-                 checked={!!storeSettings?.ad_modal_enabled} 
-                 onChange={(val) => updateGlobalSettings.mutate(val)} 
-               />
+             <div className="flex flex-wrap items-center gap-3">
+               <div className="bg-white px-4 py-3 border border-slate-200 rounded-lg shadow-sm">
+                 <ToggleSwitch 
+                   labelLeft={storeSettings?.ad_modal_enabled ? 'Popup Enabled' : 'Popup Disabled'} 
+                   checked={!!storeSettings?.ad_modal_enabled} 
+                   onChange={(val) => updateGlobalSettings.mutate(val)} 
+                 />
+               </div>
+               {delayRow && (
+                 <div className="bg-white px-4 py-2 border border-slate-200 rounded-lg shadow-sm flex items-center gap-2">
+                   <label htmlFor="ad-delay" className="text-sm font-semibold text-slate-800">Open after</label>
+                   <input
+                     id="ad-delay"
+                     type="number"
+                     min="0"
+                     step="1"
+                     value={delayValue}
+                     onChange={(e) => setDelayDraft(e.target.value)}
+                     className="w-16 border border-slate-300 rounded px-2 py-1 text-sm outline-none focus:border-slate-500"
+                   />
+                   <span className="text-sm text-slate-500">seconds</span>
+                   {delayDraft !== null && delayDraft !== String(savedDelay) && (
+                     <button onClick={() => saveDelay.mutate()} disabled={saveDelay.isPending} className="flex items-center gap-1 px-2.5 py-1 bg-slate-900 text-white rounded text-xs font-medium disabled:opacity-50">
+                       <Save size={12} /> {saveDelay.isPending ? 'Saving…' : 'Save'}
+                     </button>
+                   )}
+                 </div>
+               )}
              </div>
           </div>
 

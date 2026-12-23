@@ -97,7 +97,8 @@ const AdminApp = () => {
         <Route path="products/inventory" element={<AdminInventory />} />
         <Route path="products/size" element={<AdminSizes />} />
         <Route path="products/color" element={<AdminColors />} />
-        <Route path="products/advertisement" element={<AdminAdvertisement />} />
+        <Route path="advertisement" element={<AdminAdvertisement />} />
+        <Route path="products/advertisement" element={<AdminAdvertisement />} /> {/* old link */}
         <Route path="products/product" element={<AdminProducts />} />
         <Route path="products/product-type" element={<AdminProductTypes />} />
         <Route path="products/category" element={<AdminCategories />} />
