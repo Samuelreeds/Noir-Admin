@@ -1,18 +1,39 @@
 // @ts-nocheck
 import React, { useState, useEffect } from 'react';
 import { 
-  RefreshCcw, Download, Printer, Search, Eye, X, FileText, ChevronLeft, ChevronRight,
-  Package, Truck, CheckCircle, Camera, CreditCard, MapPin, User, ArrowLeft, AlertTriangle, RefreshCcwDot, XCircle, RotateCcw, FileMinus
+  RefreshCcw, Download, Search, Eye, X, FileText, ChevronLeft, ChevronRight,
+  Package, Truck, CreditCard, ArrowLeft, AlertTriangle, XCircle, RotateCcw, FileMinus
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import ShippingLabel from '@/components/admin/ShippingLabel';
-import ReceiptTemplate from '@/components/admin/ReceiptTemplate';
 import ReceiptPreview from '@/components/admin/ReceiptPreview';
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
+import { orderPayment, termsSummaryEn } from '@/lib/order-payment';
 
 const ITEMS_PER_PAGE = 20;
+
+/** Text colour of a payment status. */
+const payTone = (/** @type {string} */ s) =>
+  s === 'Paid' ? 'text-emerald-600'
+    : s === 'Deposit Paid' ? 'text-sky-700'
+    : s === 'Refunded' || s === 'Partially Refunded' ? 'text-red-600'
+    : s === 'Failed' || s === 'Expired' ? 'text-rose-600' : 'text-amber-600';
+
+const money = (/** @type {any} */ order, /** @type {number} */ v) =>
+  order?.currency === 'KHR' ? `${Number(v).toLocaleString()} KHR` : `$${Number(v).toFixed(2)}`;
+
+/**
+ * Packing starts once the order is paid, or, on wholesale terms (release 12), once the deposit is
+ * verified, or straight away when the terms ask nothing up front (credit days only).
+ */
+const canStartPicking = (/** @type {any} */ order) => {
+  const s = order.payment_status;
+  if (s === 'Paid') return true;
+  const pay = orderPayment(order);
+  if (!pay.terms || ['Failed', 'Expired', 'Refunded', 'Partially Refunded'].includes(s)) return false;
+  return pay.depositPaid || pay.deposit <= 0;
+};
 
 const uploadProofFileToSupabase = async (/** @type {File} */ file, /** @type {string} */ prefix, /** @type {string} */ orderId) => {
   const fileExt = file.name.split('.').pop();
@@ -27,9 +48,10 @@ const generateIdempotencyKey = () => `ret_${Date.now()}_${Math.random().toString
 
 const generateInvoicePDF = (/** @type {any} */ order) => {
   const formatPrice = (/** @type {number} */ val) => order.currency === 'KHR' ? `${val.toLocaleString()} KHR` : `$${val.toFixed(2)}`;
-  const isPaid = ['Paid', 'Refunded', 'Partially Refunded'].includes(order.payment_status);
-  const amountPaid = isPaid ? order.grand_total : 0;
-  const amountDue = isPaid ? 0 : order.grand_total;
+  // A verified deposit (release 12) counts as paid
+  const pay = orderPayment(order);
+  const amountPaid = pay.paid;
+  const amountDue = pay.due;
 
   const doc = new jsPDF();
   
@@ -42,14 +64,15 @@ const generateInvoicePDF = (/** @type {any} */ order) => {
   doc.text(`Order Ref: MA-${order.id.slice(-8).toUpperCase()}`, 14, 40);
   doc.text(`Date: ${new Date(order.created_at).toLocaleDateString()}`, 14, 46);
   doc.text(`Payment: ${order.payment_method === 'qr' ? 'Bank Transfer' : 'Cash on Delivery'}`, 14, 52);
-  
+  if (pay.terms) doc.text(`Terms: ${termsSummaryEn(pay)}`, 14, 58);
+
   doc.setFont("helvetica", "bold"); doc.text("Billed To:", 120, 34);
   doc.setFont("helvetica", "normal");
   doc.text(order.shipping_address?.name || "N/A", 120, 40);
   doc.text(order.shipping_address?.phone || "N/A", 120, 46);
   doc.text(order.shipping_address?.address || "N/A", 120, 52);
   doc.text(`${order.shipping_address?.province || "N/A"}, Cambodia`, 120, 58);
-  
+
   const tableData = order.order_items.map((/** @type {any} */ item) => [
     item.product_name, `${item.selected_color} / ${item.selected_size}`, item.quantity.toString(), formatPrice(item.unit_price), formatPrice(item.total_price)
   ]);
@@ -169,7 +192,16 @@ export default function Orders() {
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      return data || [];
+
+      // Wholesale payment terms (release 12), read apart so the list still loads before
+      // release 12 adds these columns
+      const { data: terms, error: termsError } = await supabase
+        .from('orders')
+        .select('id, payment_terms, deposit_paid_at, deposit_receipt_url')
+        .not('payment_terms', 'is', null);
+      if (termsError || !terms?.length) return data || [];
+      const byId = new Map(terms.map((/** @type {any} */ t) => [t.id, t]));
+      return (data || []).map((/** @type {any} */ o) => ({ ...o, ...byId.get(o.id) }));
     },
     staleTime: 5 * 60 * 1000,
   });
@@ -337,7 +369,15 @@ export default function Orders() {
     if (!selectedOrder) return;
     
     if (action === 'approve_payment') updateStatusMutation.mutate({ id: selectedOrder.id, payment_status: 'Paid' });
-    else if (action === 'reject_payment') { if (window.confirm("Are you sure you want to REJECT this payment?")) updateStatusMutation.mutate({ id: selectedOrder.id, payment_status: 'Failed' }); }
+    else if (action === 'approve_deposit') updateStatusMutation.mutate({ id: selectedOrder.id, payment_status: 'Deposit Paid' });
+    else if (action === 'reject_payment') {
+      // A rejected balance receipt puts the order back where it was (the verified deposit stays);
+      // 'Failed' would cancel the order.
+      const pay = orderPayment(selectedOrder);
+      const back = pay.stage === 'balance' ? (pay.depositPaid ? 'Deposit Paid' : 'Unpaid') : 'Failed';
+      const question = back === 'Failed' ? "Are you sure you want to REJECT this payment?" : "Reject this receipt? The customer can upload another one.";
+      if (window.confirm(question)) updateStatusMutation.mutate({ id: selectedOrder.id, payment_status: back });
+    }
     else if (action === 'mark_picking') updateStatusMutation.mutate({ id: selectedOrder.id, fulfilment_status: 'Picking' });
     else if (action === 'mark_packed') { 
       if (!selectedOrder.internal_proof_url) { alert("Upload Internal Proof photo first."); return; }
@@ -403,6 +443,7 @@ export default function Orders() {
                 <option>All Payment</option>
                 <option value="Unpaid">Unpaid</option>
                 <option value="Pending Verification">Pending Verification</option>
+                <option value="Deposit Paid">Deposit Paid</option>
                 <option value="Paid">Paid</option>
                 <option value="Failed">Failed</option>
                 <option value="Partially Refunded">Partially Refunded</option>
@@ -498,13 +539,12 @@ export default function Orders() {
                           }`}>
                             {order.commercial_status === 'Returned' ? 'RETURNED' : order.fulfilment_status || 'Unconfirmed'}
                           </span>
-                          <span className={`text-[10px] font-bold uppercase ${
-                            order.payment_status === 'Paid' ? 'text-emerald-600' : 
-                            order.payment_status === 'Refunded' || order.payment_status === 'Partially Refunded' ? 'text-red-600' : 
-                            order.payment_status === 'Failed' ? 'text-rose-600' : 'text-amber-600'
-                          }`}>
+                          <span className={`text-[10px] font-bold uppercase ${payTone(order.payment_status)}`}>
                             Pay: {order.payment_status || 'Unpaid'}
                           </span>
+                          {order.payment_terms && orderPayment(order).overdue && (
+                            <span className="text-[10px] font-bold uppercase text-rose-600">Balance overdue</span>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-4">
@@ -530,7 +570,7 @@ export default function Orders() {
 
         {/* --- VIEW MODAL --- */}
         {isViewModalOpen && selectedOrder && (
-          <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
             <div className="bg-slate-50 rounded-xl shadow-2xl w-full max-w-6xl max-h-[95vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
               
               <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-white shrink-0">
@@ -562,15 +602,16 @@ export default function Orders() {
                     <div className="p-4 space-y-4">
                       <div className="flex justify-between items-center">
                         <p className="text-[10px] uppercase text-slate-400 font-semibold mb-1">Status</p>
-                        <span className={`inline-block px-2 py-0.5 border rounded text-xs font-semibold ${selectedOrder.payment_status.includes('Paid') ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : selectedOrder.payment_status.includes('Refund') ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                        <span className={`inline-block px-2 py-0.5 border rounded text-xs font-semibold ${selectedOrder.payment_status === 'Deposit Paid' ? 'bg-sky-50 text-sky-700 border-sky-200' : selectedOrder.payment_status.includes('Paid') ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : selectedOrder.payment_status.includes('Refund') ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
                           {selectedOrder.payment_status}
                         </span>
                       </div>
 
-                      {/* Authoritative Paid / Due Rendering */}
+                      {/* Authoritative Paid / Due Rendering (a verified deposit counts as paid) */}
                       {(() => {
-                        const isPaid = ['Paid', 'Refunded', 'Partially Refunded'].includes(selectedOrder.payment_status);
-                        const format = (v) => selectedOrder.currency === 'KHR' ? `${v.toLocaleString()} KHR` : `$${v.toFixed(2)}`;
+                        const pay = orderPayment(selectedOrder);
+                        const format = (v) => selectedOrder.currency === 'KHR' ? `${Number(v).toLocaleString()} KHR` : `$${Number(v).toFixed(2)}`;
+                        const day = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
                         return (
                           <div className="bg-slate-50 border border-slate-100 rounded p-3 space-y-2">
                             <OrderPromotions order={selectedOrder} format={format} />
@@ -578,13 +619,32 @@ export default function Orders() {
                               <span className="text-slate-500 font-medium">Invoice Total:</span>
                               <span className="text-slate-900 font-bold">{format(selectedOrder.grand_total)}</span>
                             </div>
+                            {pay.terms && (
+                              <div className="border border-sky-100 bg-sky-50/60 rounded p-2 space-y-1 text-xs text-slate-700">
+                                <p className="font-semibold text-sky-800">{pay.terms.tier ? `${pay.terms.tier} terms: ` : 'Terms: '}{termsSummaryEn(pay)}</p>
+                                {pay.deposit > 0 && (
+                                  <div className="flex justify-between gap-2">
+                                    <span>Deposit ({Math.round(pay.depositPct * 100)}%)</span>
+                                    <span>{format(pay.deposit)} · {pay.depositPaid || pay.stage === 'paid' ? `paid${selectedOrder.deposit_paid_at ? ` ${day(selectedOrder.deposit_paid_at)}` : ''}` : 'due now'}</span>
+                                  </div>
+                                )}
+                                <div className="flex justify-between gap-2">
+                                  <span>Balance</span>
+                                  <span className={pay.overdue ? 'text-rose-600 font-bold' : ''}>
+                                    {format(pay.balance)} · {pay.stage === 'paid' ? 'paid'
+                                      : pay.dueDate ? `${pay.overdue ? 'overdue since' : 'due'} ${day(pay.dueDate)}`
+                                      : pay.creditDays > 0 ? `due ${pay.creditDays} days after delivery` : 'due on delivery'}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
                             <div className="flex justify-between text-sm text-emerald-700">
                               <span className="font-medium">Amount Paid:</span>
-                              <span className="font-bold">{isPaid ? format(selectedOrder.grand_total) : format(0)}</span>
+                              <span className="font-bold">{format(pay.paid)}</span>
                             </div>
                             <div className="flex justify-between text-sm text-rose-600 border-t border-slate-200 pt-2">
                               <span className="font-medium">Amount Due:</span>
-                              <span className="font-bold">{isPaid ? format(0) : format(selectedOrder.grand_total)}</span>
+                              <span className="font-bold">{format(pay.due)}</span>
                             </div>
                           </div>
                         );
@@ -599,9 +659,23 @@ export default function Orders() {
                         <CreditCard size={16} className="text-slate-500" />
                         <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Customer Receipt</span>
                       </div>
-                      <div className="p-4 text-center">
+                      <div className="p-4 text-center space-y-4">
+                        {/* Deposit orders keep the verified deposit receipt apart from the latest (balance) receipt */}
+                        {selectedOrder.deposit_receipt_url && selectedOrder.deposit_receipt_url !== selectedOrder.transaction_receipt_url && (
+                          <div>
+                            <p className="text-[10px] uppercase text-slate-400 font-semibold mb-2">Deposit receipt (verified)</p>
+                            <ReceiptPreview value={selectedOrder.deposit_receipt_url} />
+                          </div>
+                        )}
                         {selectedOrder.transaction_receipt_url ? (
-                          <ReceiptPreview value={selectedOrder.transaction_receipt_url} />
+                          <div>
+                            {selectedOrder.deposit_receipt_url && (
+                              <p className="text-[10px] uppercase text-slate-400 font-semibold mb-2">
+                                {selectedOrder.deposit_receipt_url === selectedOrder.transaction_receipt_url ? 'Deposit receipt (verified)' : 'Latest receipt (balance)'}
+                              </p>
+                            )}
+                            <ReceiptPreview value={selectedOrder.transaction_receipt_url} />
+                          </div>
                         ) : (
                           <p className="text-sm font-semibold text-slate-700">No receipt uploaded</p>
                         )}
@@ -718,12 +792,56 @@ export default function Orders() {
                         <div className="absolute -left-[17px] top-0 w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shadow-[0_0_0_4px_white]"><CreditCard size={14} /></div>
                         <div>
                           <h4 className="font-bold text-slate-900">PAYMENT VERIFICATION</h4>
-                          {(selectedOrder.payment_status === 'Unpaid' || selectedOrder.payment_status === 'Pending Verification' || selectedOrder.payment_status === 'Failed') && (
-                            <div className="mt-4 flex items-center gap-2">
-                              <button onClick={() => advanceStatus('approve_payment')} disabled={updateStatusMutation.isPending} className="text-xs bg-amber-500 text-white px-5 py-2 rounded shadow-sm hover:bg-amber-600 transition-all disabled:opacity-50">Approve</button>
-                              <button onClick={() => advanceStatus('reject_payment')} disabled={updateStatusMutation.isPending} className="text-xs border border-rose-200 bg-rose-50 text-rose-600 px-5 py-2 rounded shadow-sm hover:bg-rose-100 transition-all disabled:opacity-50 flex items-center gap-1"><XCircle size={14} /> Reject</button>
-                            </div>
-                          )}
+                          {(() => {
+                            const pay = orderPayment(selectedOrder);
+                            const s = selectedOrder.payment_status;
+                            const busy = updateStatusMutation.isPending;
+                            const open = ['Unpaid', 'Pending Verification', 'Failed'].includes(s);
+                            const approveCls = "text-xs bg-amber-500 text-white px-5 py-2 rounded shadow-sm hover:bg-amber-600 transition-all disabled:opacity-50";
+                            const rejectBtn = (label) => (
+                              <button onClick={() => advanceStatus('reject_payment')} disabled={busy} className="text-xs border border-rose-200 bg-rose-50 text-rose-600 px-5 py-2 rounded shadow-sm hover:bg-rose-100 transition-all disabled:opacity-50 flex items-center gap-1"><XCircle size={14} /> {label}</button>
+                            );
+                            if (!pay.terms) {
+                              return open && (
+                                <div className="mt-4 flex items-center gap-2">
+                                  <button onClick={() => advanceStatus('approve_payment')} disabled={busy} className={approveCls}>Approve</button>
+                                  {rejectBtn('Reject')}
+                                </div>
+                              );
+                            }
+                            // Wholesale terms (release 12): deposit first, balance on / after delivery
+                            if (pay.stage === 'deposit' && open) {
+                              return (
+                                <div className="mt-4 space-y-2">
+                                  <p className="text-xs text-slate-500">Deposit of {money(selectedOrder, pay.deposit)} is needed before packing.</p>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button onClick={() => advanceStatus('approve_deposit')} disabled={busy} className={approveCls}>Approve Deposit ({money(selectedOrder, pay.deposit)})</button>
+                                    <button onClick={() => advanceStatus('approve_payment')} disabled={busy} className="text-xs border border-slate-300 bg-white text-slate-700 px-5 py-2 rounded shadow-sm hover:bg-slate-50 transition-all disabled:opacity-50">Paid in Full</button>
+                                    {rejectBtn('Reject')}
+                                  </div>
+                                </div>
+                              );
+                            }
+                            if (pay.stage === 'balance') {
+                              const when = pay.dueDate
+                                ? `${pay.overdue ? 'was due' : 'is due'} ${pay.dueDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}`
+                                : pay.creditDays > 0 ? `is due ${pay.creditDays} days after delivery` : 'is due on delivery';
+                              return (
+                                <div className="mt-4 space-y-2">
+                                  <p className={`text-xs ${pay.overdue ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
+                                    {pay.depositPaid ? 'Deposit verified. ' : ''}Balance of {money(selectedOrder, pay.due)} {when}.
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button onClick={() => advanceStatus('approve_payment')} disabled={busy} className={approveCls}>
+                                      {s === 'Pending Verification' ? 'Approve Balance' : 'Mark Balance Paid'} ({money(selectedOrder, pay.due)})
+                                    </button>
+                                    {s === 'Pending Verification' && rejectBtn('Reject Receipt')}
+                                  </div>
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
                         </div>
                       </div>
 
@@ -732,9 +850,13 @@ export default function Orders() {
                         <div className="absolute -left-[17px] top-0 w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shadow-[0_0_0_4px_white]"><Package size={14} /></div>
                         <div>
                           <h4 className="font-bold text-slate-900">FULFILMENT</h4>
-                          {selectedOrder.fulfilment_status === 'Unconfirmed' && selectedOrder.payment_status === 'Paid' && (
+                          {selectedOrder.fulfilment_status === 'Unconfirmed' && (canStartPicking(selectedOrder) ? (
                             <button onClick={() => advanceStatus('mark_picking')} disabled={updateStatusMutation.isPending} className="mt-4 text-xs bg-indigo-500 text-white px-5 py-2 rounded shadow-sm hover:bg-indigo-600 transition-all disabled:opacity-50">Start Picking</button>
-                          )}
+                          ) : (
+                            <p className="mt-2 text-xs text-slate-500">
+                              {orderPayment(selectedOrder).stage === 'deposit' ? 'Waiting for the deposit.' : 'Waiting for payment.'}
+                            </p>
+                          ))}
                           {selectedOrder.fulfilment_status === 'Picking' && (
                             <div className="mt-4">
                               <input type="file" onChange={(e) => handleProofUpload(e, 'internal')} className="text-xs mb-2 block" />

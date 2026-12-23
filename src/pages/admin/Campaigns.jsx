@@ -275,6 +275,13 @@ function CampaignPanel({ initial, canManage, usage, catalog, variantsById, produ
   const [confirmDelete, setConfirmDelete] = useState(false);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const used = (usage?.uses || 0) > 0;
+
+  // Khmer name (release 12): the field shows once the column exists, so a save never sends an unknown column
+  const { data: hasNameKm = false } = useQuery({
+    queryKey: ['promotions-has-name-km'],
+    staleTime: Infinity,
+    queryFn: async () => !(await supabase.from('promotions').select('name_km').limit(1)).error,
+  });
   const readOnly = !canManage;
   const T = TYPES[f.type];
 
@@ -324,6 +331,7 @@ function CampaignPanel({ initial, canManage, usage, catalog, variantsById, produ
     announce_link: f.announce_link.trim() || null,
     show_countdown: !!f.show_countdown,
     home_banner: !!f.home_banner,
+    ...(hasNameKm ? { name_km: String(f.name_km || '').trim() || null } : {}),
   });
 
   const save = useMutation({
@@ -383,7 +391,7 @@ function CampaignPanel({ initial, canManage, usage, catalog, variantsById, produ
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {!isNew && (
             <div className="grid grid-cols-2 gap-3">
-              <div className="bg-white border border-slate-200 rounded-lg p-3"><p className="text-xs text-slate-500">Used</p><p className="font-mono text-lg text-slate-900">{usage?.uses || 0}{initial.usage_limit ? <span className="text-slate-400 text-sm"> / {initial.usage_limit}</span> : ''}</p></div>
+              <div className="bg-white border border-slate-200 rounded-lg p-3" title="Cancelled orders give their use back (release 12)"><p className="text-xs text-slate-500">Used</p><p className="font-mono text-lg text-slate-900">{usage?.uses || 0}{initial.usage_limit ? <span className="text-slate-400 text-sm"> / {initial.usage_limit}</span> : ''}</p></div>
               <div className="bg-white border border-slate-200 rounded-lg p-3"><p className="text-xs text-slate-500">Discount given</p><p className="font-mono text-lg text-slate-900">{money(usage?.amount)}</p></div>
             </div>
           )}
@@ -409,6 +417,12 @@ function CampaignPanel({ initial, canManage, usage, catalog, variantsById, produ
               <label className={label}>Name (customers see it in the cart and at checkout)</label>
               <input className={input} disabled={readOnly} value={f.name} maxLength={120} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Mid-year sale" />
             </div>
+            {hasNameKm && (
+              <div>
+                <label className={label}>Name in Khmer (optional; empty shows the English name)</label>
+                <input className={input} disabled={readOnly} value={f.name_km || ''} maxLength={120} onChange={(e) => set('name_km', e.target.value)} />
+              </div>
+            )}
             <div className="grid sm:grid-cols-3 gap-3">
               <div>
                 <label className={label}>Status</label>

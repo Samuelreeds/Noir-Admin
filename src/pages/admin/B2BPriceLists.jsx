@@ -4,6 +4,17 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { Search, Edit, ArrowLeft, Save, Briefcase, Percent, Eye } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
+import TierPackages from '@/components/admin/TierPackages';
+
+/** How a wholesale order on these terms is paid (same rule as checkout, release 12). */
+const termsPreview = (/** @type {any} */ t) => {
+  const dep = Math.min(Math.max(Number(t.deposit_pct) || 0, 0), 1);
+  const days = Math.max(Number(t.credit_days) || 0, 0);
+  const when = days > 0 ? `within ${days} days of delivery` : 'on delivery';
+  if (dep >= 1 || (dep <= 0 && days <= 0)) return 'the full amount at checkout.';
+  if (dep <= 0) return `nothing at checkout, the full amount ${when}.`;
+  return `a ${Math.round(dep * 100)}% deposit at checkout, the balance ${when}.`;
+};
 
 export default function B2BPriceLists() {
   const queryClient = useQueryClient();
@@ -117,13 +128,16 @@ export default function B2BPriceLists() {
             <div>
               <label className={labelCls}>Deposit Required (%)</label>
               <input type="number" step="0.01" value={editForm.deposit_pct || 0} onChange={e => setEditForm({...editForm, deposit_pct: parseFloat(e.target.value)})} className={inputCls} />
-              <p className="text-[10px] text-slate-500 mt-1">Decimal format (e.g., 0.50 = 50%)</p>
+              <p className="text-[10px] text-slate-500 mt-1">Decimal (0.50 = 50%). Paid at checkout; packing starts once it is verified. 1.00 = pay in full.</p>
             </div>
             <div>
               <label className={labelCls}>Credit Days</label>
               <input type="number" value={editForm.credit_days || 0} onChange={e => setEditForm({...editForm, credit_days: parseInt(e.target.value)})} className={inputCls} />
-              <p className="text-[10px] text-slate-500 mt-1">Days to pay balance (0 = Cash on Delivery)</p>
+              <p className="text-[10px] text-slate-500 mt-1">Days after delivery to pay the balance (0 = on delivery).</p>
             </div>
+            <p className="col-span-full text-xs text-sky-800 bg-sky-50 border border-sky-200 rounded p-3">
+              Customers on this tier pay: {termsPreview(editForm)}
+            </p>
 
             {/* Order Requirements */}
             <div className="col-span-full md:col-span-2 lg:col-span-3 pb-2 border-b border-slate-200 mt-4">
@@ -143,11 +157,12 @@ export default function B2BPriceLists() {
             <div>
               <label className={labelCls}>Min Packs / SKU</label>
               <input type="number" value={editForm.min_packs_per_sku || 0} onChange={e => setEditForm({...editForm, min_packs_per_sku: parseInt(e.target.value)})} className={inputCls} />
+              <p className="text-[10px] text-slate-500 mt-1">Each product needs at least this many packs for the wholesale price.</p>
             </div>
             <div>
               <label className={labelCls}>Case Multiple</label>
               <input type="number" value={editForm.case_multiple || 1} onChange={e => setEditForm({...editForm, case_multiple: parseInt(e.target.value)})} className={inputCls} />
-              <p className="text-[10px] text-slate-500 mt-1">Orders must be divisible by this number</p>
+              <p className="text-[10px] text-slate-500 mt-1">Each product's quantity must be a multiple of this. The cart offers to round up.</p>
             </div>
 
             {/* Financial Targets */}
@@ -178,6 +193,8 @@ export default function B2BPriceLists() {
                 <option value="Suspended">Suspended</option>
               </select>
             </div>
+
+            <TierPackages tier={activeTier} />
           </div>
         </div>
       </div>
@@ -192,7 +209,7 @@ export default function B2BPriceLists() {
       
       <div className="p-6 border-b border-slate-200 bg-slate-50 shrink-0">
         <h1 className="text-lg sm:text-2xl font-bold text-slate-900 tracking-wide uppercase">B2B Program Tiers</h1>
-        <p className="text-sm text-slate-500 mt-1">A wholesale company gets its tier's discount off the shop price once an order meets the tier minimum (packs and USD). Only Active tiers give a discount.</p>
+        <p className="text-sm text-slate-500 mt-1">A wholesale company gets its tier's discount off the shop price once an order meets the tier minimum (packs and USD) and every product meets the per-product minimum and case size. Only Active tiers give a discount. With a deposit or credit days, the customer pays the deposit at checkout and the balance later.</p>
       </div>
 
       <div className="p-4 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between bg-white">
