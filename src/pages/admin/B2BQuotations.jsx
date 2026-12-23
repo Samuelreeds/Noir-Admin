@@ -247,9 +247,9 @@ export default function B2BQuotations() {
   const filtered = quotes.filter((q) => q.b2b_companies?.company_name?.toLowerCase().includes(search.toLowerCase()) || q.id.includes(search));
 
   return (
-    <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 flex flex-col h-[calc(100vh-8rem)]">
-      <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
-        <div className="relative w-72">
+    <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 flex flex-col md:h-[calc(100vh-8rem)]">
+      <div className="p-4 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between bg-slate-50 shrink-0">
+        <div className="relative w-full sm:w-72">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search Quotes..." className="border border-slate-300 rounded pl-9 pr-4 py-2 text-sm w-full outline-none focus:border-slate-500" />
         </div>

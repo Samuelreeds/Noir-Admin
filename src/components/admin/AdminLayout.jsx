@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { useAdminAccess } from "@/lib/useAdminAccess";
 import { 
   LayoutDashboard, ShoppingCart, CreditCard, Users, 
-  Package, Settings, LogOut, ChevronDown, ChevronRight, Shield, FileText, Briefcase
+  Package, Settings, LogOut, ChevronDown, ChevronRight, Shield, FileText, Briefcase, Menu, X
 } from "lucide-react";
 
 export default function AdminLayout() {
@@ -15,6 +15,18 @@ export default function AdminLayout() {
   const { user, logout } = useAuth();
   
   const [openMenus, setOpenMenus] = useState({ products: false, webSetting: true, role: true, b2b: false });
+  const [mobileNavOpen, setMobileNavOpen] = useState(false); // sidebar drawer below the md breakpoint
+
+  // Close the drawer after navigating
+  useEffect(() => { setMobileNavOpen(false); }, [location.pathname, location.search]);
+
+  // Keep the page behind the open drawer from scrolling
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [mobileNavOpen]);
 
   const actualUser = user?.email ? user : user?.user;
 
@@ -27,6 +39,7 @@ export default function AdminLayout() {
   useEffect(() => {
     const handleKeyDown = (/** @type {KeyboardEvent} */ e) => {
       if (e.key === 'Escape') {
+        if (mobileNavOpen) { setMobileNavOpen(false); return; }
         const activeTag = document.activeElement?.tagName?.toLowerCase();
         if (activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select') return; 
         navigate(-1);
@@ -34,7 +47,7 @@ export default function AdminLayout() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [navigate]);
+  }, [navigate, mobileNavOpen]);
 
   const toggleMenu = (/** @type {string} */ key) => {
     setOpenMenus(prev => ({ ...prev, [key]: !prev[key] }));
@@ -66,11 +79,22 @@ export default function AdminLayout() {
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex font-sans">
-      <aside className="w-64 shrink-0 hidden md:flex flex-col fixed inset-y-0 left-0 bg-white border-r border-slate-200 z-50">
-        <div className="h-16 flex items-center px-6 border-b border-slate-200">
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 md:hidden" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
+      )}
+      <aside
+        className={`w-64 max-w-[85vw] shrink-0 flex flex-col fixed inset-y-0 left-0 bg-white border-r border-slate-200 z-[60] md:z-50 transition-transform duration-200 md:translate-x-0 ${
+          mobileNavOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
+        }`}
+        aria-label="Main menu"
+      >
+        <div className="h-16 flex items-center justify-between px-6 border-b border-slate-200">
           <a href="/" className="flex items-center gap-2">
             <img src="/logo.png" alt="NOIR MTD Logo" className="h-8 w-auto object-contain" />
           </a>
+          <button onClick={() => setMobileNavOpen(false)} className="md:hidden p-2 -mr-2 text-slate-500 hover:text-slate-900" aria-label="Close menu">
+            <X size={20} />
+          </button>
         </div>
         
         <nav className="flex-1 overflow-y-auto py-4 custom-scrollbar">
@@ -177,25 +201,30 @@ export default function AdminLayout() {
         </nav>
       </aside>
 
-      <div className="flex-1 md:ml-64 flex flex-col min-h-screen">
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 sticky top-0 z-40">
-           <div className="flex items-center gap-4">
-             <h1 className="text-lg font-semibold text-slate-800 uppercase">
+      <div className="flex-1 min-w-0 md:ml-64 flex flex-col min-h-screen">
+        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-3 sm:px-6 sticky top-0 z-40">
+           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+             <button onClick={() => setMobileNavOpen(true)} className="md:hidden p-2 -ml-1 text-slate-700 hover:text-slate-900" aria-label="Open menu">
+               <Menu size={22} />
+             </button>
+             <h1 className="text-base sm:text-lg font-semibold text-slate-800 uppercase truncate">
                {location.pathname === "/" ? "Dashboard" : location.pathname.replace('/', '').replace('-', ' ')}
              </h1>
            </div>
-           <div className="flex items-center gap-4 text-sm">
+           <div className="flex items-center gap-4 text-sm shrink-0">
              <button 
                onClick={async () => {
                  try { await logout(); window.location.href = "/"; } catch (error) { console.error("Logout failed", error); window.location.href = "/"; }
                }} 
-               className="flex items-center gap-2 text-slate-600 hover:text-slate-900 ml-4 border-l pl-4 transition-colors"
+               className="flex items-center gap-2 text-slate-600 hover:text-slate-900 sm:ml-4 sm:border-l sm:pl-4 transition-colors"
+               title="Sign out"
+               aria-label="Sign out"
              >
-               <LogOut size={16} /> <span className="text-xs">{actualUser?.email}</span>
+               <LogOut size={16} /> <span className="text-xs hidden sm:inline max-w-[220px] truncate">{actualUser?.email}</span>
              </button>
            </div>
         </header>
-        <main className="flex-1 p-6 overflow-x-hidden">
+        <main className="flex-1 min-w-0 p-3 sm:p-6 overflow-x-hidden">
           <Outlet />
         </main>
       </div>

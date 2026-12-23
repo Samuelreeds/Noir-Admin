@@ -130,7 +130,7 @@ export default function PaymentHistory() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)] gap-6">
+    <div className="flex flex-col md:h-[calc(100vh-8rem)] gap-6">
       
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 shrink-0">
@@ -173,10 +173,10 @@ export default function PaymentHistory() {
         
         {/* Toolbar */}
         <div className="p-4 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between bg-slate-50/50 shrink-0">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
             
             {/* Start Date / End Date Range Inputs */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
                 <Calendar size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="border border-slate-300 rounded pl-9 pr-3 py-2 text-sm bg-white outline-none cursor-pointer" />
@@ -195,9 +195,9 @@ export default function PaymentHistory() {
               <option value="KHR">KHR</option>
             </select>
             
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search..." className="border border-slate-300 rounded pl-9 pr-4 py-2 text-sm w-[250px] outline-none focus:border-slate-500" />
+              <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search..." className="border border-slate-300 rounded pl-9 pr-4 py-2 text-sm w-full sm:w-[250px] outline-none focus:border-slate-500" />
             </div>
           </div>
           <div className="flex gap-2">

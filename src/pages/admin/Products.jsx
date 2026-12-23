@@ -490,14 +490,14 @@ export default function Products() {
   const uniqueModalImageUrls = Array.from(new Set(allCollectedImages.map(img => img.url)));
 
   return (
-    <div className="w-full bg-slate-50/50 rounded-xl shadow-sm border border-slate-200 flex flex-col h-[calc(100vh-6rem)] overflow-hidden font-sans">
+    <div className="w-full bg-slate-50/50 rounded-xl shadow-sm border border-slate-200 flex flex-col md:h-[calc(100vh-6rem)] overflow-hidden font-sans">
       
       {/* -------------------- LIST VIEW -------------------- */}
       {view === 'list' && (
         <div className="flex-1 flex flex-col overflow-hidden animate-in fade-in">
           <div className="p-5 border-b border-slate-200 bg-white flex flex-wrap gap-4 items-center justify-between shrink-0">
-            <div className="flex gap-3 flex-1 max-w-2xl">
-              <div className="relative flex-1">
+            <div className="flex gap-3 flex-1 min-w-[240px] max-w-2xl">
+              <div className="relative flex-1 min-w-0">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search product library..." className="border border-slate-200 rounded-lg pl-9 pr-4 py-2.5 text-sm w-full outline-none focus:border-slate-500 focus:ring-1 focus:ring-slate-500 transition-shadow bg-slate-50 hover:bg-white" />
               </div>

@@ -166,7 +166,7 @@ export default function WebSetup() {
   return (
     <div className="w-full bg-white border border-slate-200 rounded-lg shadow-sm flex flex-col overflow-hidden animate-in fade-in">
 
-      <div className="flex-1 bg-slate-50 overflow-y-auto custom-scrollbar p-6 md:p-8 min-h-[calc(100vh-10rem)]">
+      <div className="flex-1 bg-slate-50 overflow-y-auto custom-scrollbar p-3 sm:p-6 md:p-8 md:min-h-[calc(100vh-10rem)]">
 
         {!canEdit && (
           <p className="mb-4 text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-4 py-2.5">You can view these settings. Changing them needs the settings update permission.</p>
@@ -176,7 +176,7 @@ export default function WebSetup() {
           <div className="w-full">
             {sliderView === 'list' && (
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm flex flex-col animate-in fade-in">
-                <div className="p-6 border-b border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4 bg-white">
+                <div className="p-4 sm:p-6 border-b border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4 bg-white">
                   <div className="relative w-full max-w-md">
                     <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search sliders..." className="border border-slate-300 rounded pl-9 pr-4 py-2 text-sm w-full outline-none focus:border-slate-500 bg-white" />
@@ -224,8 +224,8 @@ export default function WebSetup() {
 
             {sliderView === 'form' && (
               <div className="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden shadow-sm flex flex-col w-full animate-in slide-in-from-right-4 duration-300">
-                <div className="bg-white p-6 flex justify-between items-center border-b border-slate-200 shrink-0">
-                  <h1 className="text-2xl font-bold text-slate-900 tracking-wide uppercase">SLIDER MENU</h1>
+                <div className="bg-white p-4 sm:p-6 flex justify-between items-center border-b border-slate-200 shrink-0">
+                  <h1 className="text-lg sm:text-2xl font-bold text-slate-900 tracking-wide uppercase">SLIDER MENU</h1>
                   <div className="flex items-center gap-3">
                     <button onClick={() => setSliderView('list')} className="flex items-center gap-2 px-4 py-2 bg-rose-500 text-white rounded font-medium text-sm hover:bg-rose-600 transition-colors">
                       <X size={16} /> {canEdit ? 'Discard' : 'Back'}
@@ -236,17 +236,17 @@ export default function WebSetup() {
                   </div>
                 </div>
 
-                <fieldset disabled={!canEdit} className="p-6 md:p-8 space-y-6 w-full max-w-6xl mx-auto">
+                <fieldset disabled={!canEdit} className="p-4 sm:p-6 md:p-8 space-y-6 w-full max-w-6xl mx-auto">
                   <h2 className="text-xl font-semibold text-slate-800 border-b border-slate-200 pb-2">{!canEdit ? 'View Slider' : sliderForm.id ? 'Edit Slider' : 'Create Slider'}</h2>
 
-                  <div className="bg-white p-6 rounded-lg border border-slate-200 shadow-sm w-full">
+                  <div className="bg-white p-4 sm:p-6 rounded-lg border border-slate-200 shadow-sm w-full">
                     <label className="block text-sm font-semibold text-slate-800 mb-2">Slider Layout</label>
                     <select className="w-full border border-slate-300 rounded p-2.5 text-sm bg-white outline-none focus:border-slate-500">
                       <option>1 Image</option>
                     </select>
                   </div>
 
-                  <div className="bg-white p-6 rounded-lg border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-start justify-between gap-4 w-full">
+                  <div className="bg-white p-4 sm:p-6 rounded-lg border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-start justify-between gap-4 w-full">
                     <div>
                       <h3 className="text-base font-semibold text-slate-800">CTA Button</h3>
                       <p className="text-xs text-slate-500 mt-1 max-w-3xl">Enable or disable the CTA button for this slider.</p>
@@ -254,7 +254,7 @@ export default function WebSetup() {
                     <ToggleSwitch checked={sliderForm.cta_enabled} onChange={val => setSliderForm({...sliderForm, cta_enabled: val})} />
                   </div>
 
-                  <div className="bg-slate-100 p-6 rounded-lg border border-slate-200 w-full">
+                  <div className="bg-slate-100 p-4 sm:p-6 rounded-lg border border-slate-200 w-full">
                     <h3 className="text-sm font-semibold text-slate-800 mb-1">Global Slider Settings</h3>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-4">
                       <div><p className="text-[10px] text-slate-500 uppercase font-semibold mb-1">CTA Link URL</p><input type="text" value={sliderForm.cta_link} onChange={e => setSliderForm({...sliderForm, cta_link: e.target.value})} className="w-full bg-transparent border-b border-slate-300 py-1 text-sm font-medium text-slate-900 outline-none focus:border-slate-900" /></div>
@@ -264,7 +264,7 @@ export default function WebSetup() {
 
                   <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden w-full">
                     <div className="px-6 pt-5 text-sm font-semibold text-slate-800">Image</div>
-                    <div className="p-6 md:p-8">
+                    <div className="p-4 sm:p-6 md:p-8">
                         <div className="space-y-4 w-full">
                           <div className="border-2 border-dashed border-slate-300 rounded-lg p-10 bg-white text-center relative flex flex-col items-center justify-center min-h-[300px] overflow-hidden w-full">
                             {sliderForm.image_preview ? (
@@ -281,12 +281,12 @@ export default function WebSetup() {
                     </div>
                   </div>
 
-                  <div className="bg-white p-6 rounded-lg border border-slate-200 shadow-sm w-full">
+                  <div className="bg-white p-4 sm:p-6 rounded-lg border border-slate-200 shadow-sm w-full">
                     <label className="block text-sm font-semibold text-slate-800 mb-2">Ordering</label>
                     <input type="number" value={sliderForm.ordering} onChange={e => setSliderForm({...sliderForm, ordering: parseInt(e.target.value) || 0})} className="w-full border border-slate-300 rounded p-3 text-sm bg-white outline-none" />
                   </div>
 
-                  <div className="bg-white p-6 rounded-lg border border-slate-200 shadow-sm flex items-center justify-between w-full">
+                  <div className="bg-white p-4 sm:p-6 rounded-lg border border-slate-200 shadow-sm flex items-center justify-between w-full">
                     <span className="text-sm font-semibold text-slate-800">Status: {sliderForm.status ? 'Active' : 'Inactive'}</span>
                     <ToggleSwitch checked={sliderForm.status} onChange={val => setSliderForm({...sliderForm, status: val})} />
                   </div>
@@ -300,8 +300,8 @@ export default function WebSetup() {
           <div className="w-full">
             <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col w-full">
 
-              <div className="bg-slate-50 p-6 flex justify-between items-center border-b border-slate-200">
-                <h1 className="text-xl font-bold text-slate-800 uppercase tracking-wide">Shipping &amp; Checkout</h1>
+              <div className="bg-slate-50 p-4 sm:p-6 flex justify-between items-center border-b border-slate-200">
+                <h1 className="text-base sm:text-xl font-bold text-slate-800 uppercase tracking-wide">Shipping &amp; Checkout</h1>
                 {canEdit && (
                   <button onClick={() => saveStoreSettingsMutation.mutate()} disabled={saveStoreSettingsMutation.isPending} className="flex items-center gap-2 px-5 py-2.5 bg-slate-900 text-white hover:bg-slate-800 rounded font-medium text-sm transition-all disabled:opacity-50">
                     {saveStoreSettingsMutation.isPending ? <RefreshCcw size={16} className="animate-spin" /> : saveSuccess ? <CheckCircle size={16} className="text-emerald-400" /> : <Save size={16} />} Save Changes
@@ -309,7 +309,7 @@ export default function WebSetup() {
                 )}
               </div>
 
-              <fieldset disabled={!canEdit} className="p-6 md:p-8 w-full max-w-4xl mx-auto">
+              <fieldset disabled={!canEdit} className="p-4 sm:p-6 md:p-8 w-full max-w-4xl mx-auto">
                   <div className="space-y-8">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div><label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Phnom Penh Delivery Fee ($)</label><input type="number" step="0.01" value={storeForm.shipping_pp_price} onChange={e => setStoreForm({...storeForm, shipping_pp_price: e.target.value})} className="w-full border border-slate-300 rounded p-3 text-sm font-mono" /></div>

@@ -159,15 +159,15 @@ export default function B2BPriceLists() {
   const filteredTiers = tiers.filter((t) => t.tier_name.toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 flex flex-col h-[calc(100vh-8rem)]">
+    <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 flex flex-col md:h-[calc(100vh-8rem)]">
       
       <div className="p-6 border-b border-slate-200 bg-slate-50 shrink-0">
-        <h1 className="text-2xl font-bold text-slate-900 tracking-wide uppercase">B2B Program Tiers</h1>
+        <h1 className="text-lg sm:text-2xl font-bold text-slate-900 tracking-wide uppercase">B2B Program Tiers</h1>
         <p className="text-sm text-slate-500 mt-1">Manage wholesale tier rules, discount structures, and MOQs based on the Finance Tracker.</p>
       </div>
 
-      <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-white">
-        <div className="relative w-72">
+      <div className="p-4 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between bg-white">
+        <div className="relative w-full sm:w-72">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search tiers..." className="border border-slate-300 rounded pl-9 pr-4 py-2 text-sm w-full outline-none focus:border-slate-500" />
         </div>

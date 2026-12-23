@@ -181,7 +181,7 @@ export default function Categories() {
   const paginatedCategories = filteredCategories.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
 
   return (
-    <div className="w-full bg-white rounded-lg shadow-sm border border-slate-200 relative flex flex-col h-[calc(100vh-6rem)] overflow-hidden">
+    <div className="w-full bg-white rounded-lg shadow-sm border border-slate-200 relative flex flex-col md:h-[calc(100vh-6rem)] overflow-hidden">
       
       {/* -------------------- LIST VIEW -------------------- */}
       {view === 'list' && (
@@ -189,7 +189,7 @@ export default function Categories() {
           
           {/* Toolbar */}
           <div className="p-4 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between bg-slate-50/50 shrink-0">
-            <div className="relative flex-1 max-w-md">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input 
                 type="text" 
@@ -295,8 +295,8 @@ export default function Categories() {
         <div className="flex-1 flex flex-col bg-slate-50 overflow-y-auto custom-scrollbar animate-in slide-in-from-right-4 duration-300">
           
           {/* Header */}
-          <div className="p-6 bg-white border-b border-slate-200 flex items-center justify-between sticky top-0 z-20">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-wide uppercase">CATEGORY MENU</h1>
+          <div className="p-4 sm:p-6 bg-white border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between sticky top-0 z-20">
+            <h1 className="text-lg sm:text-2xl font-bold text-slate-900 tracking-wide uppercase">CATEGORY MENU</h1>
             <div className="flex items-center gap-3">
               <button onClick={() => setView('list')} className="flex items-center gap-2 px-4 py-2 bg-rose-500 text-white rounded font-medium text-sm hover:bg-rose-600 transition-colors">
                 <X size={16} /> Discard

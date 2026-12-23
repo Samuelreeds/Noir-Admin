@@ -79,23 +79,23 @@ export default function Reports() {
   return (
     <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 relative flex flex-col min-h-[calc(100vh-8rem)]">
       
-      <div className="p-6 border-b border-slate-200 bg-slate-50 shrink-0">
-        <h1 className="text-2xl font-bold text-slate-900 tracking-wide uppercase">Reports & Exports</h1>
+      <div className="p-4 sm:p-6 border-b border-slate-200 bg-slate-50 shrink-0">
+        <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-wide uppercase">Reports & Exports</h1>
         <p className="text-sm text-slate-500 mt-1">Generate unpaginated, server-side CSV extracts and accounting reports.</p>
         
         {/* Global Date Filter */}
-        <div className="mt-6 flex flex-col md:flex-row items-start md:items-center gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm w-fit">
+        <div className="mt-6 flex flex-col md:flex-row items-start md:items-center gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm w-full md:w-fit">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-700 uppercase tracking-wider">
             <Calendar size={16} className="text-slate-400"/> Filter Range:
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto">
             <div className="flex items-center border border-slate-300 rounded overflow-hidden">
-              <span className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 border-r border-slate-300">FROM</span>
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="px-3 py-1.5 text-sm outline-none focus:bg-slate-50 text-slate-700" />
+              <span className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 border-r border-slate-300 w-16 sm:w-auto">FROM</span>
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="flex-1 min-w-0 px-3 py-1.5 text-sm outline-none focus:bg-slate-50 text-slate-700" />
             </div>
             <div className="flex items-center border border-slate-300 rounded overflow-hidden">
-              <span className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 border-r border-slate-300">TO</span>
-              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="px-3 py-1.5 text-sm outline-none focus:bg-slate-50 text-slate-700" />
+              <span className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 border-r border-slate-300 w-16 sm:w-auto">TO</span>
+              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="flex-1 min-w-0 px-3 py-1.5 text-sm outline-none focus:bg-slate-50 text-slate-700" />
             </div>
           </div>
           {(startDate || endDate) && (
@@ -104,7 +104,7 @@ export default function Reports() {
         </div>
       </div>
 
-      <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 bg-slate-50/50 flex-1">
+      <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 bg-slate-50/50 flex-1">
         {EXPORT_TYPES.map((config) => (
           <div key={config.id} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between hover:border-slate-300 hover:shadow-md transition-all">
             <div>

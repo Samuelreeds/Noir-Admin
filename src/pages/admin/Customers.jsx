@@ -122,7 +122,7 @@ export default function Customers() {
     const isBlocked = viewCustomer.status === 'blocked';
 
     return (
-      <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 flex flex-col h-[calc(100vh-8rem)] overflow-y-auto custom-scrollbar p-6 space-y-6">
+      <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 flex flex-col md:h-[calc(100vh-8rem)] overflow-y-auto custom-scrollbar p-6 space-y-6">
         <div className="flex items-center justify-between border-b border-slate-200 pb-4 shrink-0">
           <div className="flex items-center gap-3">
             <button onClick={() => setViewCustomer(null)} className="p-2 hover:bg-slate-100 rounded-full text-slate-600 transition-colors" title="Back to list">
@@ -255,10 +255,10 @@ export default function Customers() {
   }
 
   return (
-    <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 relative flex flex-col h-[calc(100vh-8rem)]">
+    <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 relative flex flex-col md:h-[calc(100vh-8rem)]">
       
       <div className="p-4 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between bg-slate-50/50 shrink-0">
-        <div className="relative flex-1 max-w-lg">
+        <div className="relative flex-1 min-w-[200px] max-w-lg">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input 
             type="text" 

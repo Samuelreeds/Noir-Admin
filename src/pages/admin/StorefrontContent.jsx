@@ -440,7 +440,7 @@ export default function StorefrontContent() {
   return (
     <div className="max-w-6xl space-y-4">
       {/* Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center gap-3">
+      <div className="bg-white border border-slate-200 rounded-lg px-4 sm:px-5 py-4 flex flex-wrap items-center gap-3">
         <div className="mr-auto">
           <h2 className="text-base font-semibold text-slate-900">Storefront content</h2>
           <p className="text-xs text-slate-500">
@@ -465,7 +465,7 @@ export default function StorefrontContent() {
       )}
 
       {notice && (
-        <div className={`fixed bottom-6 right-6 z-50 rounded-md text-sm px-4 py-2.5 shadow-lg text-white ${notice.tone === 'error' ? 'bg-red-600' : 'bg-slate-900'}`}>
+        <div className={`fixed bottom-4 right-4 left-4 sm:left-auto sm:bottom-6 sm:right-6 z-50 rounded-md text-sm px-4 py-2.5 shadow-lg text-white ${notice.tone === 'error' ? 'bg-red-600' : 'bg-slate-900'}`}>
           {notice.text}
         </div>
       )}
@@ -473,13 +473,13 @@ export default function StorefrontContent() {
       {page === 'all' ? (
         <AllSettings ctx={ctx} rows={rows} onBack={() => setPage(PAGES[0].id)} />
       ) : (
-        <div className="flex gap-4 items-start">
-          <nav className="w-52 shrink-0 bg-white border border-slate-200 rounded-lg py-2 sticky top-20">
+        <div className="flex flex-col md:flex-row gap-3 md:gap-4 md:items-start">
+          <nav className="flex md:block overflow-x-auto md:overflow-visible md:w-52 shrink-0 bg-white border border-slate-200 rounded-lg p-1 md:p-0 md:py-2 md:sticky md:top-20">
             {PAGES.map((p) => (
               <button
                 key={p.id}
                 onClick={() => setPage(p.id)}
-                className={`w-full text-left px-4 py-2.5 text-sm flex items-center justify-between ${
+                className={`shrink-0 md:w-full text-left px-4 py-2.5 text-sm whitespace-nowrap rounded md:rounded-none flex items-center justify-between gap-2 ${
                   p.id === page ? 'bg-slate-100 text-slate-900 font-medium' : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -487,10 +487,10 @@ export default function StorefrontContent() {
                 {dirtyInPage(p) && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="Unsaved changes" />}
               </button>
             ))}
-            <div className="border-t border-slate-100 mt-2 pt-2">
+            <div className="shrink-0 md:border-t border-slate-100 md:mt-2 md:pt-2 flex">
               <button
                 onClick={() => setPage('all')}
-                className="w-full text-left px-4 py-2 text-xs text-slate-400 hover:text-slate-700 flex items-center gap-2"
+                className="md:w-full text-left px-4 py-2 text-xs text-slate-400 hover:text-slate-700 whitespace-nowrap flex items-center gap-2"
               >
                 <SlidersHorizontal size={12} /> All settings (advanced)
               </button>
@@ -524,7 +524,7 @@ function GroupCard({ group, ctx }) {
 
   return (
     <section className={`bg-white border rounded-lg ${dirty ? 'border-amber-400' : 'border-slate-200'}`}>
-      <header className="flex flex-wrap items-start gap-3 px-5 py-4 border-b border-slate-100">
+      <header className="flex flex-wrap items-start gap-3 px-4 sm:px-5 py-4 border-b border-slate-100">
         <div className="mr-auto min-w-0">
           <h3 className="text-sm font-semibold text-slate-900">{group.title}</h3>
           {group.hint && <p className="text-xs text-slate-500 mt-0.5">{group.hint}</p>}
@@ -545,7 +545,7 @@ function GroupCard({ group, ctx }) {
       </header>
 
       {(open || dirty) && group.preview && (
-        <div className="px-5 pt-4">
+        <div className="px-4 sm:px-5 pt-4">
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mr-auto">
               {dirty && compare === 'after' ? 'Preview after saving' : 'On the store now'}
@@ -574,7 +574,7 @@ function GroupCard({ group, ctx }) {
       )}
 
       {(open || dirty) && (
-        <div className={`px-5 py-4 space-y-4 ${toggleRow && !shown ? 'opacity-50' : ''}`}>
+        <div className={`px-4 sm:px-5 py-4 space-y-4 ${toggleRow && !shown ? 'opacity-50' : ''}`}>
           {fields.map((f) => (
             <SimpleField key={f.key || `store:${f.store}`} field={f} ctx={ctx} />
           ))}
@@ -587,7 +587,7 @@ function GroupCard({ group, ctx }) {
       )}
 
       {canEdit && dirty && (
-        <footer className="flex items-center gap-2 px-5 py-3 border-t border-slate-100 bg-amber-50/40 rounded-b-lg">
+        <footer className="flex items-center gap-2 px-4 sm:px-5 py-3 border-t border-slate-100 bg-amber-50/40 rounded-b-lg">
           <button
             onClick={() => saveMany(dirtyRows, dirtyCols)}
             disabled={saving}
@@ -666,7 +666,7 @@ function SimpleField({ field: f, ctx }) {
         <label className="block text-xs font-medium text-slate-700 mb-1">{f.label}</label>
         <div className="flex flex-wrap items-end gap-3">
           {url ? (
-            <img src={url} alt="" className="h-32 max-w-xs rounded border border-slate-200 object-contain bg-slate-50" />
+            <img src={url} alt="" className="h-32 max-w-full sm:max-w-xs rounded border border-slate-200 object-contain bg-slate-50" />
           ) : (
             <div className="h-32 w-48 rounded border border-dashed border-slate-300 flex items-center justify-center text-xs text-slate-400">No picture</div>
           )}
@@ -776,25 +776,25 @@ function AllSettings({ ctx, rows, onBack }) {
           <ChevronLeft size={12} /> Back to simple view
         </button>
         <p className="text-xs text-slate-500 mr-auto">All {rows.length} settings the store reads, including legal pages, checkout and account screens.</p>
-        <div className="relative">
+        <div className="relative w-full sm:w-auto">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={`Search all ${rows.length} items…`}
-            className="border border-slate-200 rounded-md pl-8 pr-3 py-2 text-sm w-64 bg-white focus:outline-none focus:ring-2 focus:ring-slate-200"
+            className="border border-slate-200 rounded-md pl-8 pr-3 py-2 text-sm w-full sm:w-64 bg-white focus:outline-none focus:ring-2 focus:ring-slate-200"
           />
         </div>
       </div>
 
-      <div className="flex gap-4 items-start">
+      <div className="flex flex-col md:flex-row gap-3 md:gap-4 md:items-start">
         {!q && (
-          <nav className="w-52 shrink-0 bg-white border border-slate-200 rounded-lg py-2 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
+          <nav className="flex md:block overflow-x-auto md:w-52 shrink-0 bg-white border border-slate-200 rounded-lg p-1 md:p-0 md:py-2 md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] md:overflow-y-auto">
             {sections.map(([name, count]) => (
               <button
                 key={name}
                 onClick={() => setSection(name)}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between gap-2 ${
+                className={`shrink-0 md:w-full text-left px-4 py-2 text-sm whitespace-nowrap rounded md:rounded-none flex items-center justify-between gap-2 ${
                   name === section ? 'bg-slate-100 text-slate-900 font-medium' : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >

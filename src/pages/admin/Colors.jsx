@@ -83,11 +83,11 @@ export default function Colors() {
   };
 
   return (
-    <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 relative flex flex-col h-[calc(100vh-8rem)]">
+    <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 relative flex flex-col md:h-[calc(100vh-8rem)]">
       
       {/* Toolbar */}
       <div className="p-4 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between bg-slate-50/50 shrink-0">
-        <div className="relative flex-1 max-w-md">
+        <div className="relative flex-1 min-w-[200px] max-w-md">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input 
             type="text" 

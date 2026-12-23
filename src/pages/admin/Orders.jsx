@@ -374,7 +374,7 @@ export default function Orders() {
 
   return (
     <>
-      <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 relative flex flex-col h-[calc(100vh-8rem)] print:hidden">
+      <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 relative flex flex-col md:h-[calc(100vh-8rem)] print:hidden">
         
         {/* --- RESPONSIVE FILTER BAR --- */}
         <div className="p-4 border-b border-slate-200 flex flex-col bg-slate-50/50 shrink-0 gap-4">

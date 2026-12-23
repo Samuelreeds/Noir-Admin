@@ -182,12 +182,12 @@ export default function Inventory() {
   });
 
   return (
-    <div className="w-full bg-white rounded-lg shadow-sm border border-slate-200 relative flex flex-col h-[calc(100vh-6rem)] overflow-hidden">
+    <div className="w-full bg-white rounded-lg shadow-sm border border-slate-200 relative flex flex-col md:h-[calc(100vh-6rem)] overflow-hidden">
       
       <div className="p-6 bg-slate-50 border-b border-slate-200 shrink-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-wide uppercase">Warehouse Inventory</h1>
+            <h1 className="text-lg sm:text-2xl font-bold text-slate-900 tracking-wide uppercase">Warehouse Inventory</h1>
             <p className="text-sm text-slate-500 mt-1">Manage stock levels, transfers, batch provenance, and view immutable ledger movements.</p>
           </div>
           <div className="flex items-center gap-3">
