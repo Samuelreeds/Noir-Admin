@@ -1,8 +1,7 @@
 // @ts-nocheck
 import React, { useState, useEffect } from 'react';
-import { Shield, ShieldAlert, ShieldCheck, QrCode, Lock, Loader2, RefreshCcw } from 'lucide-react';
+import { Shield, ShieldAlert, ShieldCheck, QrCode, Lock, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { useQueryClient } from '@tanstack/react-query';
 
 export default function AdminSecurity() {
   const [loading, setLoading] = useState(true);
@@ -18,6 +17,31 @@ export default function AdminSecurity() {
   useEffect(() => {
     loadFactors();
   }, []);
+
+  // Supabase answers enrollment problems with a 422 and an error code; turn those into next steps.
+  const explain = (/** @type {any} */ err) => {
+    switch (err?.code) {
+      case 'mfa_totp_enroll_not_enabled':
+      case 'mfa_totp_verify_not_enabled':
+        return 'Authenticator-app 2FA is turned off for this project. In Supabase, open Authentication → Multi-Factor, enable TOTP (App Authenticator), save, then try again.';
+      case 'too_many_enrolled_mfa_factors':
+        return 'This account has too many authenticators. Remove one first.';
+      case 'mfa_verification_failed':
+      case 'mfa_challenge_expired':
+        return 'That code did not match. Wait for a new code in your app and try again.';
+      case 'insufficient_aal':
+        return 'Sign out, sign back in with your current authenticator code, then try again.';
+      default:
+        return err?.message || 'Something went wrong. Please try again.';
+    }
+  };
+
+  // Half-finished setups (QR shown, code never entered) block new ones, so clear them first.
+  const clearUnverified = async () => {
+    const { data } = await supabase.auth.mfa.listFactors();
+    const pending = (data?.all || []).filter((/** @type {any} */ f) => f.factor_type === 'totp' && f.status !== 'verified');
+    for (const f of pending) await supabase.auth.mfa.unenroll({ factorId: f.id });
+  };
 
   const loadFactors = async () => {
     setLoading(true);
@@ -41,16 +65,29 @@ export default function AdminSecurity() {
         p_details: { event: 'Initiated 2FA Enrollment' }
       });
 
-      const { data, error } = await supabase.auth.mfa.enroll({ factorType: 'totp' });
+      await clearUnverified();
+      const { data, error } = await supabase.auth.mfa.enroll({
+        factorType: 'totp',
+        friendlyName: `Authenticator ${new Date().toISOString().slice(0, 16)}`,
+      });
       if (error) throw error;
-      
+
       setFactorId(data.id);
       setQrCode(data.totp.qr_code);
       setSecret(data.totp.secret);
     } catch (err) {
-      setError(/** @type {Error} */ (err).message);
+      console.error('2FA enrollment failed:', err);
+      setError(explain(err));
     }
     setLoading(false);
+  };
+
+  const cancelEnrollment = async () => {
+    setQrCode(null);
+    setVerifyCode('');
+    setError(null);
+    if (factorId) await supabase.auth.mfa.unenroll({ factorId }).catch(() => {});
+    setFactorId('');
   };
 
   const completeEnrollment = async () => {
@@ -82,7 +119,7 @@ export default function AdminSecurity() {
       setVerifyCode('');
       await loadFactors();
     } catch (err) {
-      setError("Verification failed. Please check your code and try again.");
+      setError(explain(err));
     }
     setVerifying(false);
   };
@@ -168,7 +205,7 @@ export default function AdminSecurity() {
                 {error && <p className="text-sm text-rose-600 font-medium mt-2 text-center">{error}</p>}
                 
                 <div className="flex gap-3 mt-6">
-                  <button onClick={() => setQrCode(null)} className="flex-1 py-3 border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition-colors">Cancel</button>
+                  <button onClick={cancelEnrollment} className="flex-1 py-3 border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition-colors">Cancel</button>
                   <button onClick={completeEnrollment} disabled={verifying || verifyCode.length < 6} className="flex-1 py-3 bg-slate-900 text-white rounded-lg font-medium hover:bg-slate-800 transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
                     {verifying ? <Loader2 size={18} className="animate-spin"/> : <Lock size={18} />} Verify & Save
                   </button>
@@ -198,6 +235,7 @@ export default function AdminSecurity() {
               <Shield size={48} className="mx-auto text-slate-300 mb-4" />
               <h3 className="text-lg font-bold text-slate-900 mb-2">Protect Your Admin Account</h3>
               <p className="text-sm text-slate-500 max-w-md mx-auto mb-8">Two-factor authentication adds an extra layer of security to your NOIR account by requiring a code from your mobile device when logging in.</p>
+              {error && <p role="alert" className="text-sm text-rose-600 font-medium max-w-md mx-auto mb-6">{error}</p>}
               <button onClick={beginEnrollment} className="bg-slate-900 text-white px-6 py-3 rounded-lg font-medium hover:bg-slate-800 transition-colors shadow-sm flex items-center gap-2 mx-auto">
                 <Lock size={18} /> Enable 2FA Now
               </button>
