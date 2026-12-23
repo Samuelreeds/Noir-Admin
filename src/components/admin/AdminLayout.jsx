@@ -165,6 +165,7 @@ export default function AdminLayout() {
               </button>
               {openMenus.webSetting && (
                 <div className="bg-slate-50 py-1 border-y border-slate-100">
+                  <Link to="/storefront-content" className={activeSubClass('/storefront-content')}>— Storefront Content</Link>
                   <Link to="/web-setup?tab=about" className={subItemClass('about')}>— About Section</Link>
                   <Link to="/web-setup?tab=contact" className={subItemClass('contact')}>— Footer & Contact</Link>
                   <Link to="/web-setup?tab=filters" className={subItemClass('filters')}>— Store Filters</Link>

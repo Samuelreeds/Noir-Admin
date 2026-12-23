@@ -20,6 +20,7 @@ import AdminColors from '@/pages/admin/Colors';
 import AdminSizes from '@/pages/admin/Sizes';
 import AdminInventory from '@/pages/admin/Inventory';
 import AdminWebSetup from '@/pages/admin/WebSetup';
+import AdminStorefrontContent from '@/pages/admin/StorefrontContent';
 import AdminRoles from '@/pages/admin/Roles';
 import AdminCreateRole from '@/pages/admin/CreateRole';
 import AdminPermissions from '@/pages/admin/Permissions';
@@ -105,6 +106,7 @@ const AdminApp = () => {
         <Route path="orders" element={<AdminOrders />} />
         <Route path="reports" element={<AdminReports />} />
         <Route path="web-setup" element={<AdminWebSetup />} />
+        <Route path="storefront-content" element={<AdminStorefrontContent />} />
         <Route path="roles" element={<AdminRoles />} />
         <Route path="roles/create" element={<AdminCreateRole />} />
         <Route path="roles/:id" element={<AdminCreateRole />} />
