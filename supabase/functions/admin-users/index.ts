@@ -116,6 +116,16 @@ Deno.serve(async (req) => {
         }
         if (data.users.length < 1000) break
       }
+      // The bulk user list does not reliably include MFA factors, so ask per person.
+      // Only for the requested ids (the staff page sends its staff), which keeps this small.
+      if (ids.size) {
+        await Promise.all(Object.keys(out).map(async (id) => {
+          const { data, error } = await admin.auth.admin.mfa.listFactors({ userId: id })
+          if (error) return // keep what the bulk list said
+          ;(out[id] as Record<string, unknown>).two_factor =
+            (data?.factors ?? []).some((f: any) => f.status === 'verified')
+        }))
+      }
       return json({ users: out })
     }
 

@@ -260,15 +260,10 @@ export default function Login() {
           )}
         </Button>
 
-        {/* REGISTER LINK MOVED DIRECTLY INSIDE THE FORM */}
-        {!isAdminRoute && (
-          <div className="pt-4 text-center text-sm text-muted-foreground">
-            Don't have an account?{" "}
-            <Link to="/register" className="text-foreground font-semibold hover:underline">
-              Create one
-            </Link>
-          </div>
-        )}
+        {/* Staff accounts are created by invitation (Staff & Access → Staff accounts) */}
+        <p className="pt-4 text-center text-sm text-muted-foreground">
+          No account? Ask a super admin to send you an invitation.
+        </p>
       </form>
     </AuthLayout>
   );

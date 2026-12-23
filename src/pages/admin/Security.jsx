@@ -12,6 +12,12 @@ export default function AdminSecurity() {
   const [factorId, setFactorId] = useState('');
   const [verifyCode, setVerifyCode] = useState('');
   const [verifying, setVerifying] = useState(false);
+  // Removing a verified authenticator: Supabase only allows it from a session that has
+  // passed the code check (AAL2), so we ask for the current code first.
+  const [removingId, setRemovingId] = useState('');
+  const [removeCode, setRemoveCode] = useState('');
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState('');
   const [error, setError] = useState(/** @type {string | null} */ (null));
 
   useEffect(() => {
@@ -124,23 +130,35 @@ export default function AdminSecurity() {
     setVerifying(false);
   };
 
-  const unenroll = async (/** @type {string} */ id) => {
-    if (!window.confirm("Are you absolutely sure you want to disable 2FA? This degrades your account security.")) return;
-    
+  const startRemove = (/** @type {string} */ id) => {
+    setRemovingId(id); setRemoveCode(''); setRemoveError('');
+  };
+
+  const confirmRemove = async () => {
+    if (removeCode.length < 6) { setRemoveError('Enter the 6-digit code from your authenticator app.'); return; }
+    setRemoving(true);
+    setRemoveError('');
     try {
-      const { error } = await supabase.auth.mfa.unenroll({ factorId: id });
+      // Proves the device is still in your hands and raises this session to AAL2
+      const verify = await supabase.auth.mfa.challengeAndVerify({ factorId: removingId, code: removeCode });
+      if (verify.error) throw verify.error;
+
+      const { error } = await supabase.auth.mfa.unenroll({ factorId: removingId });
       if (error) throw error;
-      
+
       await supabase.rpc('log_admin_event', {
         p_action: 'SECURITY_UPDATE',
         p_table: 'auth.users',
         p_details: { event: 'Disabled 2FA' }
       });
 
+      setRemovingId('');
+      setRemoveCode('');
       await loadFactors();
     } catch (err) {
-      alert("Failed to remove 2FA: " + /** @type {Error} */ (err).message);
+      setRemoveError(explain(err));
     }
+    setRemoving(false);
   };
 
   const isEnrolled = factors.filter((/** @type {any} */ f) => f.status === 'verified').length > 0;
@@ -224,11 +242,41 @@ export default function AdminSecurity() {
                       <p className="text-xs text-slate-500">Added on {new Date(factor.created_at).toLocaleDateString()}</p>
                     </div>
                   </div>
-                  <button onClick={() => unenroll(factor.id)} className="text-sm font-medium text-rose-600 hover:text-rose-700 px-3 py-1.5 border border-rose-200 hover:bg-rose-50 rounded transition-colors">
-                    Remove
-                  </button>
+                  {removingId !== factor.id && (
+                    <button onClick={() => startRemove(factor.id)} className="text-sm font-medium text-rose-600 hover:text-rose-700 px-3 py-1.5 border border-rose-200 hover:bg-rose-50 rounded transition-colors">
+                      Remove
+                    </button>
+                  )}
                 </div>
               ))}
+              {removingId && (
+                <div className="p-4 border border-rose-200 bg-rose-50/50 rounded-lg space-y-3">
+                  <div>
+                    <p className="font-medium text-slate-900">Remove two-factor authentication?</p>
+                    <p className="text-sm text-slate-600 mt-0.5">Your account will be protected by your password only. To confirm it's you, enter the current code from your authenticator app.</p>
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    maxLength={6}
+                    value={removeCode}
+                    onChange={(e) => setRemoveCode(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={(e) => { if (e.key === 'Enter') confirmRemove(); }}
+                    placeholder="000000"
+                    aria-label="6-digit code"
+                    className="w-full sm:w-48 text-center tracking-[0.4em] font-mono text-lg border border-slate-300 rounded-lg p-2.5 outline-none focus:border-slate-900 bg-white"
+                  />
+                  {removeError && <p role="alert" className="text-sm text-rose-600 font-medium">{removeError}</p>}
+                  <div className="flex flex-col-reverse sm:flex-row gap-2">
+                    <button onClick={() => setRemovingId('')} disabled={removing} className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-white">Keep 2FA on</button>
+                    <button onClick={confirmRemove} disabled={removing || removeCode.length < 6} className="px-4 py-2 bg-rose-600 text-white rounded-lg text-sm font-medium hover:bg-rose-700 disabled:opacity-50 flex items-center justify-center gap-2">
+                      {removing && <Loader2 size={16} className="animate-spin" />} Remove 2FA
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="text-center py-8">
