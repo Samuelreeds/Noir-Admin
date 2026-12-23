@@ -62,14 +62,20 @@ const generateInvoicePDF = (/** @type {any} */ order) => {
 
   const finalY = (/** @type {any} */ (doc)).lastAutoTable.finalY + 12;
   
-  doc.text(`Subtotal:`, 140, finalY); doc.text(formatPrice(order.subtotal || 0), 195, finalY, { align: "right" });
-  doc.text(`Shipping:`, 140, finalY + 8); doc.text(formatPrice(order.shipping_fee || 0), 195, finalY + 8, { align: "right" });
+  // Promotions (release 11): the order discount comes off the subtotal before shipping and tax
+  const hasDiscount = Number(order.discount_total) > 0;
+  let y = finalY;
+  doc.text(`Subtotal:`, 140, y); doc.text(formatPrice(order.subtotal || 0), 195, y, { align: "right" });
+  if (hasDiscount) {
+    y += 8; doc.text(`Discount:`, 140, y); doc.text(`-${formatPrice(order.discount_total)}`, 195, y, { align: "right" });
+  }
+  y += 8; doc.text(`Shipping:`, 140, y); doc.text(formatPrice(order.shipping_fee || 0), 195, y, { align: "right" });
   
   if (order.tax > 0) {
-    doc.text(`Tax:`, 140, finalY + 16); doc.text(formatPrice(order.tax), 195, finalY + 16, { align: "right" });
+    y += 8; doc.text(`Tax:`, 140, y); doc.text(formatPrice(order.tax), 195, y, { align: "right" });
   }
   
-  const totalY = finalY + (order.tax > 0 ? 26 : 18);
+  const totalY = y + 10;
   doc.setFont("helvetica", "bold");
   doc.text(`Grand Total:`, 140, totalY); doc.text(formatPrice(order.grand_total), 195, totalY, { align: "right" });
   
@@ -154,7 +160,7 @@ export default function Orders() {
         .from('orders')
         .select(`
           id, created_at, status, payment_status, fulfilment_status, commercial_status, invoice_number,
-          payment_method, shipping_address, subtotal, shipping_fee, tax, grand_total, currency,
+          payment_method, shipping_address, subtotal, shipping_fee, tax, discount_total, grand_total, currency,
           packed_at, shipped_at, delivered_at, internal_proof_url, delivery_proof_url, transaction_reference, transaction_receipt_url,
           courier_name, tracking_number, failed_delivery_at, failed_delivery_reason,
           order_items ( id, product_name, unit_price, quantity, selected_size, selected_color, total_price ),
@@ -567,6 +573,7 @@ export default function Orders() {
                         const format = (v) => selectedOrder.currency === 'KHR' ? `${v.toLocaleString()} KHR` : `$${v.toFixed(2)}`;
                         return (
                           <div className="bg-slate-50 border border-slate-100 rounded p-3 space-y-2">
+                            <OrderPromotions order={selectedOrder} format={format} />
                             <div className="flex justify-between text-sm">
                               <span className="text-slate-500 font-medium">Invoice Total:</span>
                               <span className="text-slate-900 font-bold">{format(selectedOrder.grand_total)}</span>
@@ -885,5 +892,36 @@ export default function Orders() {
 
       </div>
     </>
+  );
+}
+// Campaigns applied at checkout (release 11). Read separately so the order list still loads
+// on a database without the promotions columns.
+function OrderPromotions({ order, format }) {
+  const { data } = useQuery({
+    queryKey: ['order-promotions', order.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('orders').select('promotions, promo_code').eq('id', order.id).maybeSingle();
+      if (error) return null;
+      return data;
+    },
+    staleTime: 60 * 1000,
+  });
+  const applied = Array.isArray(data?.promotions) ? data.promotions : [];
+  if (!(Number(order.discount_total) > 0) && applied.length === 0) return null;
+  return (
+    <div className="space-y-1 border-b border-slate-200 pb-2">
+      {Number(order.discount_total) > 0 && (
+        <div className="flex justify-between text-sm">
+          <span className="text-slate-500 font-medium">Discount:</span>
+          <span className="text-slate-900 font-bold">-{format(Number(order.discount_total))}</span>
+        </div>
+      )}
+      {applied.map((p) => (
+        <p key={p.id} className="text-xs text-slate-500 flex justify-between gap-2">
+          <span>{p.name}{p.code ? <span className="font-mono ml-1 text-slate-700">{p.code}</span> : null}</span>
+          <span className="font-mono">{p.level === 'shipping' ? 'free shipping' : p.level === 'gift' ? 'gift' : `-${format(Number(p.amount) || 0)}`}</span>
+        </p>
+      ))}
+    </div>
   );
 }

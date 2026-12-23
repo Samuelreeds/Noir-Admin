@@ -114,6 +114,12 @@ export default function ReceiptTemplate({ order }) {
           <span>Subtotal:</span>
           <span>${order.subtotal?.toFixed(2)}</span>
         </div>
+        {Number(order.discount_total) > 0 && (
+          <div className="flex justify-between">
+            <span>Discount:</span>
+            <span>-${Number(order.discount_total).toFixed(2)}</span>
+          </div>
+        )}
         <div className="flex justify-between">
           <span>Shipping:</span>
           <span>{order.shipping_fee === 0 ? 'Free' : `$${order.shipping_fee?.toFixed(2)}`}</span>

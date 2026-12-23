@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { useAdminAccess } from "@/lib/useAdminAccess";
 import { 
   LayoutDashboard, ShoppingCart, CreditCard, Users, 
-  Package, Settings, LogOut, ChevronDown, ChevronRight, FileText, Briefcase, Menu, X, UserCog
+  Package, Settings, LogOut, ChevronDown, ChevronRight, FileText, Briefcase, Menu, X, UserCog, Megaphone
 } from "lucide-react";
 
 export default function AdminLayout() {
@@ -128,11 +128,17 @@ export default function AdminLayout() {
               {openMenus.b2b && (
                 <div className="bg-slate-50 py-1 border-y border-slate-100">
                   <Link to="/b2b/companies" className={activeSubClass('/b2b/companies')}>— Companies</Link>
-                  <Link to="/b2b/price-lists" className={activeSubClass('/b2b/price-lists')}>— Price Lists</Link>
+                  <Link to="/b2b/tiers" className={activeSubClass('/b2b/tiers')}>— Tiers</Link>
                   <Link to="/b2b/quotations" className={activeSubClass('/b2b/quotations')}>— Quotations</Link>
                 </div>
               )}
             </div>
+          )}
+
+          {(hasAccess('promotions') || hasAccess('promotions', 'manage')) && (
+            <Link to="/campaigns" className={navItemClass("/campaigns")}>
+              <Megaphone size={18} /> Campaigns
+            </Link>
           )}
 
           {hasAccess('exports', 'execute') && (

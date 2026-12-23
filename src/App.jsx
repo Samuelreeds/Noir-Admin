@@ -32,6 +32,7 @@ import AdminReports from '@/pages/admin/Reports';
 import AdminB2BCompanies from '@/pages/admin/B2BCompanies';
 import AdminB2BPriceLists from '@/pages/admin/B2BPriceLists';
 import AdminB2BQuotations from '@/pages/admin/B2BQuotations';
+import AdminCampaigns from '@/pages/admin/Campaigns';
 
 // Auth Imports
 import Login from '@/pages/Login';
@@ -90,8 +91,11 @@ const AdminApp = () => {
         
         {/* B2B Routes */}
         <Route path="b2b/companies" element={<AdminB2BCompanies />} />
-        <Route path="b2b/price-lists" element={<AdminB2BPriceLists />} />
+        <Route path="b2b/tiers" element={<AdminB2BPriceLists />} />
+        <Route path="b2b/price-lists" element={<Navigate to="/b2b/tiers" replace />} /> {/* old link */}
         <Route path="b2b/quotations" element={<AdminB2BQuotations />} />
+
+        <Route path="campaigns" element={<AdminCampaigns />} />
 
         <Route path="products" element={<AdminProducts />} />
         <Route path="products/inventory" element={<AdminInventory />} />

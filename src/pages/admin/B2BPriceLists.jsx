@@ -2,7 +2,8 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { Search, Edit, ArrowLeft, Save, Briefcase, Percent } from 'lucide-react';
+import { Search, Edit, ArrowLeft, Save, Briefcase, Percent, Eye } from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
 
 export default function B2BPriceLists() {
   const queryClient = useQueryClient();
@@ -29,10 +30,11 @@ export default function B2BPriceLists() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['b2b-tiers-admin'] });
+      toast({ title: 'Tier saved' });
       setView('list');
       setActiveTier(null);
     },
-    onError: (err) => alert(err.message)
+    onError: (err) => toast({ variant: 'destructive', title: 'Could not save the tier', description: err.message })
   });
 
   const handleEditClick = (tier) => {
@@ -48,6 +50,15 @@ export default function B2BPriceLists() {
   if (view === 'edit' && activeTier) {
     const inputCls = "w-full border border-slate-300 rounded p-2.5 text-sm outline-none focus:border-slate-500 bg-white";
     const labelCls = "block text-xs font-semibold text-slate-600 uppercase mb-2";
+    // The detail columns come from release 10b; until it runs, hide the fields so a save does not send unknown columns.
+    const hasDetails = Object.prototype.hasOwnProperty.call(activeTier, 'description');
+    const textField = (key, label, rows, placeholder) => (
+      <div>
+        <label className={labelCls}>{label}</label>
+        <textarea rows={rows} value={editForm[key] || ''} placeholder={placeholder}
+          onChange={e => setEditForm({ ...editForm, [key]: e.target.value })} className={`${inputCls} resize-y`} />
+      </div>
+    );
 
     return (
       <div className="w-full bg-white rounded-md shadow-sm border border-slate-200 flex flex-col min-h-[calc(100vh-8rem)]">
@@ -72,9 +83,27 @@ export default function B2BPriceLists() {
 
         <div className="p-6 bg-slate-50/50 flex-1">
           <div className="max-w-4xl grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            
+
+            {/* Customer-facing details */}
+            <div className="col-span-full pb-2 border-b border-slate-200">
+              <h3 className="font-bold text-slate-800 uppercase tracking-wide text-sm flex items-center gap-2">
+                <Eye size={16} className="text-indigo-600"/> Shown to customers
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">Customers see these on the storefront Wholesale page, with the discount and order terms below, once the tier is Active. Leave Khmer empty to show English.</p>
+            </div>
+            {hasDetails ? (
+              <div className="col-span-full grid grid-cols-1 md:grid-cols-2 gap-6">
+                {textField('description', 'Description (English)', 3, 'e.g. For small shops starting with NOIR.')}
+                {textField('description_km', 'Description (Khmer)', 3, '')}
+                {textField('benefits', 'Benefits (English, one per line)', 5, 'Free delivery in Phnom Penh\nMarketing materials')}
+                {textField('benefits_km', 'Benefits (Khmer, one per line)', 5, '')}
+              </div>
+            ) : (
+              <p className="col-span-full text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-3">Run release10b-tier-details.sql in Supabase to add a description and benefits to tiers.</p>
+            )}
+
             {/* Core Commercials */}
-            <div className="col-span-full md:col-span-2 lg:col-span-3 pb-2 border-b border-slate-200">
+            <div className="col-span-full md:col-span-2 lg:col-span-3 pb-2 border-b border-slate-200 mt-4">
               <h3 className="font-bold text-slate-800 uppercase tracking-wide text-sm flex items-center gap-2">
                 <Percent size={16} className="text-emerald-600"/> Core Commercials
               </h3>
@@ -145,7 +174,7 @@ export default function B2BPriceLists() {
               <label className={labelCls}>Program Status</label>
               <select value={editForm.program_status || 'Draft'} onChange={e => setEditForm({...editForm, program_status: e.target.value})} className={inputCls}>
                 <option value="Draft">Draft (Not Active)</option>
-                <option value="Active">Active (Available for B2B Checkout)</option>
+                <option value="Active">Active (discount applies at checkout)</option>
                 <option value="Suspended">Suspended</option>
               </select>
             </div>
@@ -163,7 +192,7 @@ export default function B2BPriceLists() {
       
       <div className="p-6 border-b border-slate-200 bg-slate-50 shrink-0">
         <h1 className="text-lg sm:text-2xl font-bold text-slate-900 tracking-wide uppercase">B2B Program Tiers</h1>
-        <p className="text-sm text-slate-500 mt-1">Manage wholesale tier rules, discount structures, and MOQs based on the Finance Tracker.</p>
+        <p className="text-sm text-slate-500 mt-1">A wholesale company gets its tier's discount off the shop price once an order meets the tier minimum (packs and USD). Only Active tiers give a discount.</p>
       </div>
 
       <div className="p-4 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between bg-white">
