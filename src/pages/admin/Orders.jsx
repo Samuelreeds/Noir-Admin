@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import ShippingLabel from '@/components/admin/ShippingLabel';
 import ReceiptTemplate from '@/components/admin/ReceiptTemplate';
+import ReceiptPreview from '@/components/admin/ReceiptPreview';
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 
@@ -593,9 +594,7 @@ export default function Orders() {
                       </div>
                       <div className="p-4 text-center">
                         {selectedOrder.transaction_receipt_url ? (
-                          <a href={selectedOrder.transaction_receipt_url} target="_blank" rel="noreferrer" className="block rounded-lg overflow-hidden border border-slate-200 hover:opacity-90 bg-slate-50 p-2">
-                            <img src={selectedOrder.transaction_receipt_url} alt="Payment Receipt" className="w-full object-contain max-h-48 rounded" />
-                          </a>
+                          <ReceiptPreview value={selectedOrder.transaction_receipt_url} />
                         ) : (
                           <p className="text-sm font-semibold text-slate-700">No receipt uploaded</p>
                         )}
