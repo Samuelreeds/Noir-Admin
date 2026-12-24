@@ -10,6 +10,7 @@ import ReceiptPreview from '@/components/admin/ReceiptPreview';
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { orderPayment, termsSummaryEn } from '@/lib/order-payment';
+import { useWarehouses } from '@/lib/warehouses';
 
 const ITEMS_PER_PAGE = 20;
 
@@ -167,7 +168,9 @@ export default function Orders() {
 
   const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
   const [selectedReturnItem, setSelectedReturnItem] = useState(/** @type {any} */ (null));
-  const [returnForm, setReturnForm] = useState({ quantity: 1, condition: 'Sellable', warehouse: 'Main Warehouse', batch_lot: '', reason: '' });
+  // Restock goes to a warehouse (release 13); Website puts it back on sale online
+  const { data: warehouses = [] } = useWarehouses();
+  const [returnForm, setReturnForm] = useState({ quantity: 1, condition: 'Sellable', warehouse: 'Website', batch_lot: '', reason: '' });
 
   const [isShipModalOpen, setIsShipModalOpen] = useState(false);
   const [shipForm, setShipForm] = useState({ courier_name: '', tracking_number: '' });
@@ -403,7 +406,7 @@ export default function Orders() {
     }
   };
 
-  const openReturnModal = (/** @type {any} */ item, /** @type {number} */ maxQty) => { setSelectedReturnItem({ item, maxQty }); setReturnForm({ quantity: 1, condition: 'Sellable', warehouse: 'Main Warehouse', batch_lot: '', reason: '' }); setIsReturnModalOpen(true); };
+  const openReturnModal = (/** @type {any} */ item, /** @type {number} */ maxQty) => { setSelectedReturnItem({ item, maxQty }); setReturnForm({ quantity: 1, condition: 'Sellable', warehouse: 'Website', batch_lot: '', reason: '' }); setIsReturnModalOpen(true); };
 
   const submitShipping = () => {
     if (!shipForm.courier_name || !shipForm.tracking_number) return alert("Courier Name and Tracking Number are strictly required.");
@@ -983,7 +986,13 @@ export default function Orders() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Restock Location</label>
-                    <input type="text" value={returnForm.warehouse} onChange={(e) => setReturnForm({...returnForm, warehouse: e.target.value})} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500" />
+                    {warehouses.length ? (
+                      <select value={returnForm.warehouse} onChange={(e) => setReturnForm({...returnForm, warehouse: e.target.value})} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500 bg-white">
+                        {warehouses.filter((w) => w.status === 'active').map((w) => <option key={w.id} value={w.name}>{w.name}</option>)}
+                      </select>
+                    ) : (
+                      <input type="text" value={returnForm.warehouse} onChange={(e) => setReturnForm({...returnForm, warehouse: e.target.value})} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500" />
+                    )}
                   </div>
                 </div>
 

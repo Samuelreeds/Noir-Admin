@@ -1,9 +1,17 @@
 // @ts-nocheck
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Package, Plus, Search, History, ArrowDownRight, ArrowUpRight, Save, X, RefreshCcw, Calendar, ShieldCheck, FileDigit, ArrowRightLeft, MapPin, Archive, Edit } from 'lucide-react';
+import { Package, Plus, Search, ArrowDownRight, ArrowUpRight, Save, X, RefreshCcw, Calendar, ShieldCheck, FileDigit, ArrowRightLeft, MapPin, Archive, Edit } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useWarehouses } from '@/lib/warehouses';
+
+// Ledger movement types as staff read them (release 13 adds transfers, POS and released order stock)
+const MOVEMENT_LABEL = {
+  receipt: 'Receipt', sale_reservation: 'Website order', sale_release: 'Order cancelled', sale_issue: 'Sale issue', return: 'Return',
+  adjustment: 'Adjustment', damage: 'Damage', expiry: 'Expiry', count_correction: 'Count correction',
+  transfer_out: 'Transfer out', transfer_in: 'Transfer in', pos_sale: 'POS sale', pos_return: 'POS void',
+};
 
 const generateIdempotencyKey = () => `idemp_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -27,7 +35,7 @@ export default function Inventory() {
     expiry_date: '',
     warehouse: 'Main Warehouse',
     source_warehouse: 'Main Warehouse',
-    destination_warehouse: 'Storefront',
+    destination_warehouse: 'Website',
     quality_status: 'Good'
   };
   const [form, setForm] = useState(defaultForm);
@@ -67,6 +75,27 @@ export default function Inventory() {
       }));
     }
   });
+
+  // Warehouses (release 13). Before it is run the list is empty and the fields stay free text.
+  const { data: warehouses = [] } = useWarehouses();
+  const activeWarehouses = warehouses.filter((w) => w.status === 'active');
+  const { data: totalsByVariant = null } = useQuery({
+    queryKey: ['warehouse-stock'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('warehouse_stock', { p_warehouse_id: null });
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: warehouses.length > 0,
+    select: (rows) => rows.reduce((m, r) => ({ ...m, [r.variant_id]: (m[r.variant_id] || 0) + Number(r.quantity) }), {}),
+  });
+  const warehouseField = (value, onChange, className, onlyActive = true) => warehouses.length ? (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={`${className} bg-white`}>
+      {(onlyActive ? activeWarehouses : warehouses).map((w) => <option key={w.id} value={w.name}>{w.name}</option>)}
+    </select>
+  ) : (
+    <input type="text" value={value} onChange={(e) => onChange(e.target.value)} className={className} />
+  );
 
   // FETCH: Ledger History
   const { data: ledgerHistory = [], isLoading: loadingHistory } = useQuery({
@@ -142,6 +171,7 @@ export default function Inventory() {
     onSuccess: (payload) => {
       queryClient.invalidateQueries({ queryKey: ['admin-inventory-balances'] });
       queryClient.invalidateQueries({ queryKey: ['admin-inventory-history'] });
+      queryClient.invalidateQueries({ queryKey: ['warehouse-stock'] });
       
       const variant = stockBalances.find((/** @type {any} */ v) => v.id === payload.variant_id);
       setSuccessMessage(`Successfully processed ${payload.movement_type.replace('_', ' ').toUpperCase()} for ${Math.abs(payload.quantity_change)} units of ${variant?.sku || 'the item'}.`);
@@ -224,9 +254,9 @@ export default function Inventory() {
               <tr>
                 <th className="px-6 py-4">SKU Code</th>
                 <th className="px-6 py-4">Product Details</th>
-                <th className="px-6 py-4 text-center text-blue-700 bg-blue-50/50">Available</th>
-                <th className="px-6 py-4 text-center text-amber-700 bg-amber-50/50">Reserved (Orders)</th>
-                <th className="px-6 py-4 text-center text-slate-800 bg-slate-100">Physical On-Hand</th>
+                <th className="px-6 py-4 text-center text-blue-700 bg-blue-50/50" title="What the online shop can sell">{totalsByVariant ? 'Website' : 'Available'}</th>
+                <th className="px-6 py-4 text-center text-amber-700 bg-amber-50/50">{totalsByVariant ? <Link to="/warehouses" className="hover:underline">Other warehouses</Link> : 'Reserved (Orders)'}</th>
+                <th className="px-6 py-4 text-center text-slate-800 bg-slate-100">{totalsByVariant ? 'All warehouses' : 'Physical On-Hand'}</th>
                 <th className="px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -262,8 +292,8 @@ export default function Inventory() {
                           {balances.available || 0}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-center font-medium text-amber-600 bg-amber-50/10">{balances.reserved || 0}</td>
-                      <td className="px-6 py-4 text-center font-bold text-slate-900 bg-slate-50/50">{balances.on_hand || 0}</td>
+                      <td className="px-6 py-4 text-center font-medium text-amber-600 bg-amber-50/10">{totalsByVariant ? (totalsByVariant[item.id] || 0) - (balances.available || 0) : (balances.reserved || 0)}</td>
+                      <td className="px-6 py-4 text-center font-bold text-slate-900 bg-slate-50/50">{totalsByVariant ? (totalsByVariant[item.id] || 0) : (balances.on_hand || 0)}</td>
                       
                       <td className="px-6 py-4">
                         <div className="flex items-center justify-end gap-2">
@@ -323,7 +353,7 @@ export default function Inventory() {
                             isTransfer ? 'bg-indigo-50 text-indigo-700' :
                             isPositive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
                           }`}>
-                            {log.movement_type.replace('_', ' ')}
+                            {MOVEMENT_LABEL[log.movement_type] || log.movement_type.replace('_', ' ')}
                           </span>
                           {log.batch_lot && <span className="text-[10px] font-mono text-slate-500 border border-slate-200 px-1.5 py-0.5 bg-slate-50 rounded">Lot: {log.batch_lot}</span>}
                           {log.purchase_order && <span className="text-[10px] font-mono text-blue-600 border border-blue-200 px-1.5 py-0.5 bg-blue-50 rounded">PO: {log.purchase_order}</span>}
@@ -394,11 +424,11 @@ export default function Inventory() {
                         <>
                           <div>
                             <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Source Warehouse</label>
-                            <input type="text" value={form.source_warehouse} onChange={(e) => setForm({...form, source_warehouse: e.target.value})} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500 bg-slate-50" />
+                            {warehouseField(form.source_warehouse, (v) => setForm({...form, source_warehouse: v}), "w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500 bg-slate-50", false)}
                           </div>
                           <div>
                             <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Destination Warehouse</label>
-                            <input type="text" value={form.destination_warehouse} onChange={(e) => setForm({...form, destination_warehouse: e.target.value})} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500 bg-slate-50" />
+                            {warehouseField(form.destination_warehouse, (v) => setForm({...form, destination_warehouse: v}), "w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500 bg-slate-50")}
                           </div>
                         </>
                       ) : (
@@ -417,7 +447,7 @@ export default function Inventory() {
                           </div>
                           <div>
                             <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Target Warehouse</label>
-                            <input type="text" value={form.warehouse} onChange={(e) => setForm({...form, warehouse: e.target.value})} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500" />
+                            {warehouseField(form.warehouse, (v) => setForm({...form, warehouse: v}), "w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500")}
                           </div>
                         </>
                       )}

@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { useAdminAccess } from "@/lib/useAdminAccess";
 import { 
   LayoutDashboard, ShoppingCart, CreditCard, Users, 
-  Package, Settings, LogOut, ChevronDown, ChevronRight, FileText, Briefcase, Menu, X, UserCog, Megaphone
+  Package, Settings, LogOut, ChevronDown, ChevronRight, FileText, Briefcase, Menu, X, UserCog, Megaphone, Warehouse, Store
 } from "lucide-react";
 
 export default function AdminLayout() {
@@ -38,6 +38,7 @@ export default function AdminLayout() {
   const canSeeCustomers = hasAccess('customers') || hasAccess('users');
   const canSeeStaff = hasAccess('users');
   const canSeeRoles = hasAccess('roles') || hasAccess('roles', 'manage');
+  const canSeeWarehouses = hasAccess('products') || hasAccess('inventory', 'transfer') || hasAccess('warehouses', 'manage');
 
   useEffect(() => {
     const handleKeyDown = (/** @type {KeyboardEvent} */ e) => {
@@ -115,6 +116,18 @@ export default function AdminLayout() {
           {hasAccess('orders') && (
             <Link to="/payments" className={navItemClass("/payments")}>
               <CreditCard size={18} /> Payment History
+            </Link>
+          )}
+
+          {hasAccess('pos', 'manage') && (
+            <Link to="/pos" className={navItemClass("/pos")}>
+              <Store size={18} /> POS
+            </Link>
+          )}
+
+          {canSeeWarehouses && (
+            <Link to="/warehouses" className={navItemClass("/warehouses")}>
+              <Warehouse size={18} /> Warehouses
             </Link>
           )}
 
