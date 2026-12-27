@@ -1,14 +1,19 @@
 // @ts-nocheck
 import React, { useState, useEffect } from 'react';
-import { RefreshCcw, Download, Search, Eye, Trash2, Ban, ChevronLeft, ChevronRight, Unlock, ArrowLeft, ExternalLink, Package } from 'lucide-react';
+import { RefreshCcw, Download, Search, Eye, Trash2, Ban, ChevronLeft, ChevronRight, Unlock, ArrowLeft, ExternalLink, Package, UserPlus, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAdminAccess } from '@/lib/useAdminAccess';
 import { adminUsers, FUNCTION_MISSING } from '@/lib/staff-api';
 import { toast } from '@/components/ui/use-toast';
+import { toCSV, downloadCSV } from '@/lib/csv';
 
 const ITEMS_PER_PAGE = 20;
 const KHR_RATE = 4100;
+// Customers added by staff without an email get a placeholder address (admin-users function).
+const NO_EMAIL_DOMAIN = '@no-email.local';
+const realEmail = (/** @type {string | null | undefined} */ email) => (email && !email.endsWith(NO_EMAIL_DOMAIN) ? email : '');
+const EMPTY_NEW_CUSTOMER = { full_name: '', phone: '', email: '' };
 
 export default function Customers() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -17,6 +22,9 @@ export default function Customers() {
   const [viewCustomer, setViewCustomer] = useState(/** @type {any} */ (null));
   const [deleteCustomer, setDeleteCustomer] = useState(/** @type {any} */ (null));
   const [blockCustomer, setBlockCustomer] = useState(/** @type {any} */ (null));
+  const [showAdd, setShowAdd] = useState(false);
+  const [newCustomer, setNewCustomer] = useState(EMPTY_NEW_CUSTOMER);
+  const [addError, setAddError] = useState('');
 
   const queryClient = useQueryClient();
 
@@ -25,6 +33,8 @@ export default function Customers() {
   const canRead = hasPermission('customers', 'read') || hasPermission('users', 'read');
   const canUpdate = hasPermission('customers', 'update') || hasPermission('users', 'update');
   const canDelete = hasPermission('customers', 'delete') || hasPermission('users', 'delete');
+  // Same rule as the admin-users function's create_customer action.
+  const canCreate = hasPermission('customers', 'update') || hasPermission('users', 'create');
 
   const { data: customers = [], isLoading, refetch, isFetching } = useQuery({
     queryKey: ['admin-customers-with-orders'],
@@ -92,35 +102,63 @@ export default function Customers() {
     onError: (err) => toast({ variant: 'destructive', title: 'Could not update customer', description: err.message })
   });
 
-  const exportAllCustomersMutation = useMutation({
-    mutationFn: async () => {
-      const { data, error } = await supabase.rpc('export_all_customers');
-      if (error) throw error;
-      return data;
+  // Exports the customer list already loaded on this page (same rows and totals you see).
+  const exportCustomers = () => {
+    if (!customers.length) return toast({ title: 'Nothing to export', description: 'There are no customers yet.' });
+    const rows = customers.map((/** @type {any} */ c) => ({
+      'Name': c.full_name || '',
+      'Email': realEmail(c.email),
+      'Phone': c.phone || '',
+      'Registered': c.created_at ? new Date(c.created_at).toISOString().slice(0, 16).replace('T', ' ') : '',
+      'Total Orders': c.totalOrders,
+      'Total Spend (USD)': Number(c.totalSpend || 0).toFixed(2),
+      'Status': String(c.status || 'active').toUpperCase(),
+      'Customer ID': c.id,
+    }));
+    downloadCSV(toCSV(rows), `NOIR_CUSTOMERS_${new Date().toISOString().split('T')[0]}.csv`);
+    toast({ title: 'Customers exported', description: `${rows.length} customer${rows.length === 1 ? '' : 's'} downloaded.` });
+  };
+
+  const addCustomerMutation = useMutation({
+    mutationFn: async (/** @type {typeof EMPTY_NEW_CUSTOMER} */ values) => adminUsers('create_customer', {
+      full_name: values.full_name.trim(), phone: values.phone.trim(), email: values.email.trim(),
+    }),
+    onSuccess: (_data, values) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-customers-with-orders'] });
+      setShowAdd(false);
+      setNewCustomer(EMPTY_NEW_CUSTOMER);
+      toast({ title: 'Customer added', description: `${values.full_name.trim()} is now in your customer list.` });
     },
-    onSuccess: (dataToExport) => {
-      if (!dataToExport || dataToExport.length === 0) return toast({ title: 'Nothing to export' });
-      const headers = ['ID', 'Name', 'Email', 'Phone', 'Register At', 'Total Orders', 'Total Spend (USD)', 'Status'];
-      const rows = dataToExport.map((/** @type {any} */ c) => {
-        return [
-          c.id, c.full_name || 'N/A', c.email || 'N/A', c.phone || 'N/A',
-          new Date(c.created_at).toLocaleString(), c.total_orders, c.total_spend,
-          c.status.toUpperCase()
-        ].map(field => `"${String(field).replace(/"/g, '""')}"`).join(',');
-      });
-      const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.setAttribute('download', `customers_export_FULL_${new Date().toISOString().split('T')[0]}.csv`);
-      document.body.appendChild(link); link.click(); document.body.removeChild(link);
-    },
-    onError: (err) => toast({ variant: 'destructive', title: 'Export failed', description: err.message })
+    // An older admin-users function (deployed before this action existed) answers 'Unknown action.'
+    onError: (/** @type {any} */ err) => setAddError(err.message === 'Unknown action.'
+      ? 'Adding customers needs the updated admin-users function. Deploy it in Supabase (supabase functions deploy admin-users) and try again.'
+      : err.message || 'Could not add the customer.'),
   });
+
+  const submitNewCustomer = (/** @type {React.FormEvent} */ e) => {
+    e.preventDefault();
+    const name = newCustomer.full_name.trim();
+    const phone = newCustomer.phone.trim();
+    const email = newCustomer.email.trim();
+    if (!name) return setAddError("Enter the customer's name.");
+    if (!phone && !email) return setAddError('Enter a phone number or an email.');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setAddError('Enter a valid email address.');
+    setAddError('');
+    addCustomerMutation.mutate(newCustomer);
+  };
+
+  const closeAdd = () => {
+    if (addCustomerMutation.isPending) return;
+    setShowAdd(false);
+    setAddError('');
+  };
 
   useEffect(() => { setCurrentPage(1); }, [searchQuery]);
 
   const filteredCustomers = customers.filter((/** @type {any} */ customer) => {
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      const searchString = `${customer.id} ${customer.full_name || ''} ${customer.email || ''} ${customer.phone || ''}`.toLowerCase();
+      const searchString = `${customer.id} ${customer.full_name || ''} ${realEmail(customer.email)} ${customer.phone || ''}`.toLowerCase();
       if (!searchString.includes(q)) return false;
     }
     return true;
@@ -168,6 +206,47 @@ export default function Customers() {
         </div>
       )}
 
+      {showAdd && (
+        <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm" onClick={closeAdd}>
+          <form
+            onSubmit={submitNewCustomer}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-customer-title"
+            className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+          >
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h2 id="add-customer-title" className="text-lg font-bold text-slate-900">Add customer</h2>
+              <button type="button" onClick={closeAdd} className="p-1.5 rounded-full hover:bg-slate-100 text-slate-500" aria-label="Close"><X size={18} /></button>
+            </div>
+            <div className="p-6 space-y-4">
+              <label className="block">
+                <span className="text-xs font-semibold text-slate-700">Full name <span className="text-rose-600">*</span></span>
+                <input autoFocus value={newCustomer.full_name} onChange={(e) => setNewCustomer((v) => ({ ...v, full_name: e.target.value }))} maxLength={120} autoComplete="off" className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-slate-900" placeholder="e.g. Sok Dara" />
+              </label>
+              <label className="block">
+                <span className="text-xs font-semibold text-slate-700">Phone</span>
+                <input type="tel" inputMode="tel" value={newCustomer.phone} onChange={(e) => setNewCustomer((v) => ({ ...v, phone: e.target.value }))} maxLength={24} autoComplete="off" className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-slate-900" placeholder="e.g. 012 345 678" />
+              </label>
+              <label className="block">
+                <span className="text-xs font-semibold text-slate-700">Email</span>
+                <input type="email" value={newCustomer.email} onChange={(e) => setNewCustomer((v) => ({ ...v, email: e.target.value }))} maxLength={254} autoComplete="off" className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-slate-900" placeholder="Optional" />
+              </label>
+              <p className="text-xs text-slate-500 leading-relaxed">Enter a phone number, an email, or both. No email is sent. A customer with an email can sign in on the store later by choosing "Forgot password" to set their password.</p>
+              {addError && <p role="alert" className="text-sm font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{addError}</p>}
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+              <button type="button" onClick={closeAdd} disabled={addCustomerMutation.isPending} className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors">Cancel</button>
+              <button type="submit" disabled={addCustomerMutation.isPending} className="px-4 py-2 text-sm font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 flex items-center gap-2">
+                {addCustomerMutation.isPending ? <RefreshCcw size={14} className="animate-spin" /> : <UserPlus size={14} />}
+                {addCustomerMutation.isPending ? 'Adding...' : 'Add customer'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {blockCustomer && (
         <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
@@ -204,7 +283,7 @@ export default function Customers() {
   }
 
   if (viewCustomer) {
-    const displayName = viewCustomer.full_name || viewCustomer.email?.split('@')[0] || 'Unknown';
+    const displayName = viewCustomer.full_name || realEmail(viewCustomer.email).split('@')[0] || 'Unknown';
     const initial = displayName.charAt(0).toUpperCase();
     const isBlocked = viewCustomer.status === 'blocked';
 
@@ -238,7 +317,8 @@ export default function Customers() {
               </div>
               <div>
                 <h3 className="text-lg font-bold text-slate-900">{displayName}</h3>
-                <p className="text-xs text-slate-500 mt-1">{viewCustomer.email || 'No email provided'}</p>
+                <p className="text-xs text-slate-500 mt-1">{realEmail(viewCustomer.email) || 'No email'}</p>
+                {viewCustomer.phone && <p className="text-xs text-slate-500 mt-0.5">{viewCustomer.phone}</p>}
               </div>
 
               <div className="border-t border-slate-100 pt-6 text-left space-y-4 text-sm">
@@ -360,9 +440,14 @@ export default function Customers() {
           <button onClick={() => refetch()} className="flex items-center gap-2 px-3 py-1.5 border border-slate-300 rounded text-sm hover:bg-slate-50 transition-colors">
             <RefreshCcw size={14} className={isFetching ? "animate-spin" : ""} /> Refresh
           </button>
-          <button onClick={() => exportAllCustomersMutation.mutate()} disabled={exportAllCustomersMutation.isPending} className="flex items-center gap-2 px-3 py-1.5 bg-slate-800 text-white rounded text-sm hover:bg-slate-700 transition-colors disabled:opacity-50">
-            {exportAllCustomersMutation.isPending ? <RefreshCcw size={14} className="animate-spin" /> : <Download size={14} />} Export Full DB
+          <button onClick={exportCustomers} disabled={isLoading} className="flex items-center gap-2 px-3 py-1.5 border border-slate-300 rounded text-sm hover:bg-slate-50 transition-colors disabled:opacity-50">
+            <Download size={14} /> Export
           </button>
+          {canCreate && (
+            <button onClick={() => { setAddError(''); setShowAdd(true); }} className="flex items-center gap-2 px-3 py-1.5 bg-slate-900 text-white rounded text-sm font-medium hover:bg-slate-800 transition-colors">
+              <UserPlus size={14} /> Add customer
+            </button>
+          )}
         </div>
       </div>
 
@@ -387,7 +472,7 @@ export default function Customers() {
               <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">No customers found.</td></tr>
             ) : (
               paginatedCustomers.map((/** @type {any} */ customer, index) => {
-                const displayName = customer.full_name || customer.email?.split('@')[0] || 'Unknown';
+                const displayName = customer.full_name || realEmail(customer.email).split('@')[0] || 'Unknown';
                 const initial = displayName.charAt(0).toUpperCase();
                 const displayId = (currentPage - 1) * ITEMS_PER_PAGE + index + 1;
                 const isBlocked = customer.status === 'blocked';
@@ -402,7 +487,7 @@ export default function Customers() {
                         </div>
                         <div>
                           <p className={`font-medium ${isBlocked ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{displayName}</p>
-                          <p className="text-xs text-slate-500">{customer.phone || customer.email || 'No contact info'}</p>
+                          <p className="text-xs text-slate-500">{customer.phone || realEmail(customer.email) || 'No contact info'}</p>
                         </div>
                       </div>
                     </td>

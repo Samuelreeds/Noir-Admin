@@ -5,6 +5,7 @@
 // Actions (POST JSON { action, ... }):
 //   list                                  -> sign-in details for staff (users:read)
 //   invite      { email, full_name, role_id, redirect_to }   (users:create)
+//   create_customer { full_name, phone?, email? }  add a customer by hand (customers:update or users:create)
 //   suspend     { user_id }   block sign-in              (users:update, or customers:update for customers)
 //   reactivate  { user_id }   allow sign-in again        (same)
 //   delete      { user_id }   delete the login for good  (users:delete, or customers:delete for customers)
@@ -23,6 +24,9 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 const SUSPEND_FOR = '876000h' // ~100 years; 'none' lifts it
+// Customers added without an email get a unique address here. It can't receive mail,
+// and the admin Customers page shows it as "No email".
+const NO_EMAIL_DOMAIN = 'no-email.local'
 
 class HttpError extends Error {
   status: number
@@ -93,8 +97,10 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}))
     const action = String(body.action ?? '')
 
+    // audit_logs only accepts a fixed list of actions, so account events are stored as
+    // SECURITY_UPDATE with the event name in the details.
     const logEvent = async (event: string, details: Record<string, unknown>) => {
-      try { await asCaller.rpc('log_admin_event', { p_action: event, p_table: 'auth.users', p_details: details }) } catch { /* logging is best effort */ }
+      try { await asCaller.rpc('log_admin_event', { p_action: 'SECURITY_UPDATE', p_table: 'auth.users', p_details: { event, ...details } }) } catch { /* logging is best effort */ }
     }
 
     // ------------------------------------------------------------------ list
@@ -164,6 +170,49 @@ Deno.serve(async (req) => {
         throw new HttpError(400, `Invite cancelled: ${(err as Error).message}`)
       }
       await logEvent('STAFF_INVITED', { email, role_id: roleId })
+      return json({ ok: true, user_id: newId })
+    }
+
+    // ------------------------------------------------------- create_customer
+    if (action === 'create_customer') {
+      if (!(can('customers:update') || can('users:create'))) throw new HttpError(403, 'You do not have permission to add customers.')
+      const fullName = String(body.full_name ?? '').trim().replace(/\s+/g, ' ')
+      const phone = String(body.phone ?? '').trim()
+      const givenEmail = String(body.email ?? '').trim().toLowerCase()
+      if (!fullName) throw new HttpError(400, "Enter the customer's name.")
+      if (fullName.length > 120) throw new HttpError(400, 'The name is too long (120 characters at most).')
+      if (!phone && !givenEmail) throw new HttpError(400, 'Enter a phone number or an email.')
+      if (phone && !/^\+?[0-9][0-9 ()-]{5,22}$/.test(phone)) throw new HttpError(400, 'Enter a valid phone number.')
+      if (givenEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(givenEmail)) throw new HttpError(400, 'Enter a valid email address.')
+      if (givenEmail.endsWith('@' + NO_EMAIL_DOMAIN)) throw new HttpError(400, 'Enter a real email address, or leave it empty.')
+
+      if (phone) {
+        const { data: samePhone } = await admin.from('profiles').select('full_name').eq('phone', phone).limit(1)
+        if (samePhone?.length) throw new HttpError(409, `This phone number already belongs to ${samePhone[0].full_name || 'another customer'}.`)
+      }
+
+      const email = givenEmail || `${crypto.randomUUID()}@${NO_EMAIL_DOMAIN}`
+      // No password: with a real email the customer can set one later with "Forgot password".
+      const { data: created, error: createError } = await admin.auth.admin.createUser({
+        email,
+        email_confirm: true,
+        user_metadata: { full_name: fullName, phone: phone || null, added_by_staff: true },
+      })
+      if (createError) {
+        if (/already|registered|exists/i.test(createError.message)) throw new HttpError(409, 'This email already has an account.')
+        throw new HttpError(400, createError.message)
+      }
+      const newId = created.user.id
+
+      // The sign-up trigger does not fill profiles, so create it here; undo the login if that fails.
+      const { error: profileError } = await admin.from('profiles').upsert({
+        id: newId, email, full_name: fullName, phone: phone || null, role: 'customer', status: 'active',
+      })
+      if (profileError) {
+        await admin.auth.admin.deleteUser(newId)
+        throw new HttpError(400, `Customer not added: ${profileError.message}`)
+      }
+      await logEvent('CUSTOMER_CREATED', { user_id: newId, name: fullName, has_email: !!givenEmail, has_phone: !!phone })
       return json({ ok: true, user_id: newId })
     }
 
