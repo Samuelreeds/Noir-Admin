@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRightLeft, ArrowUpRight, Boxes, DollarSign, Package, RefreshCcw, ShoppingBag, TrendingUp, XOctagon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAdminAccess } from "@/lib/useAdminAccess";
+import NeedsAttention, { useAttention } from "@/components/admin/NeedsAttention";
 
 const formatPrice = (val) => `$${Number(val || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const formatCount = (val) => Number(val || 0).toLocaleString();
@@ -333,6 +334,7 @@ function RecentOrders({ orders, loading, detailed }) {
 export default function AdminDashboard() {
   const { hasPermission } = useAdminAccess();
   const canSeeOrders = hasPermission('orders', 'read');
+  const canManageB2B = hasPermission('b2b', 'manage');
   const [rangeId, setRangeId] = useState('today');
   const range = RANGES.find((r) => r.id === rangeId) || RANGES[0];
   // A single day makes a poor trend: "Today" charts the last 7 days
@@ -367,14 +369,20 @@ export default function AdminDashboard() {
     staleTime: 60 * 1000,
   });
 
+  const attentionQuery = useAttention({ orders: canSeeOrders, b2b: canManageB2B });
+
   const kpis = readKpis(kpiQuery.data);
   const loading = kpiQuery.isPending;
   const failed = kpiQuery.isError && !kpiQuery.data;
   const series = buildSeries(readKpis(chartQuery.data).chart, chartRangeId);
   const detailedRecent = canSeeOrders && !!recentQuery.data;
   const recent = detailedRecent ? recentQuery.data : kpis.recent.slice(0, 8);
-  const refreshing = kpiQuery.isFetching || chartQuery.isFetching || recentQuery.isFetching;
-  const refresh = () => { kpiQuery.refetch(); chartQuery.refetch(); if (canSeeOrders) recentQuery.refetch(); };
+  const refreshing = kpiQuery.isFetching || chartQuery.isFetching || recentQuery.isFetching || attentionQuery.isFetching;
+  const refresh = () => {
+    kpiQuery.refetch(); chartQuery.refetch();
+    if (canSeeOrders) recentQuery.refetch();
+    if (canSeeOrders || canManageB2B) attentionQuery.refetch();
+  };
   const updatedAt = kpiQuery.dataUpdatedAt ? new Date(kpiQuery.dataUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
   const show = (v) => (failed ? '—' : v);
 
@@ -417,6 +425,8 @@ export default function AdminDashboard() {
           <button type="button" onClick={refresh} className="self-start sm:self-auto px-3 py-1.5 rounded-md bg-white border border-rose-200 font-semibold hover:bg-rose-100">Try again</button>
         </div>
       )}
+
+      <NeedsAttention query={attentionQuery} orders={canSeeOrders} b2b={canManageB2B} />
 
       <section aria-labelledby="sales-title">
         <h2 id="sales-title" className="text-sm font-bold text-slate-900 mb-3">Sales <span className="font-normal text-slate-500">· {range.heading}</span></h2>

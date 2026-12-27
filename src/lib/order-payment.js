@@ -55,6 +55,19 @@ export function orderPayment(order) {
   };
 }
 
+/**
+ * Packing starts once the order is paid, or, on wholesale terms (release 12), once the deposit is
+ * verified, or straight away when the terms ask nothing up front (credit days only).
+ * Used by Orders (the Start Picking step) and the Dashboard (the "Ready to pack" count).
+ */
+export function canStartPicking(order) {
+  const s = order.payment_status;
+  if (s === 'Paid') return true;
+  const pay = orderPayment(order);
+  if (!pay.terms || ['Failed', 'Expired', 'Refunded', 'Partially Refunded'].includes(s)) return false;
+  return pay.depositPaid || pay.deposit <= 0;
+}
+
 /** Plain-English summary of the terms, for the invoice PDF (which is English only). */
 export function termsSummaryEn(info) {
   if (!info?.terms) return "";

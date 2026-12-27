@@ -9,7 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import ReceiptPreview from '@/components/admin/ReceiptPreview';
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import { orderPayment, termsSummaryEn } from '@/lib/order-payment';
+import { canStartPicking, orderPayment, termsSummaryEn } from '@/lib/order-payment';
 import { useWarehouses } from '@/lib/warehouses';
 
 const ITEMS_PER_PAGE = 20;
@@ -23,18 +23,6 @@ const payTone = (/** @type {string} */ s) =>
 
 const money = (/** @type {any} */ order, /** @type {number} */ v) =>
   order?.currency === 'KHR' ? `${Number(v).toLocaleString()} KHR` : `$${Number(v).toFixed(2)}`;
-
-/**
- * Packing starts once the order is paid, or, on wholesale terms (release 12), once the deposit is
- * verified, or straight away when the terms ask nothing up front (credit days only).
- */
-const canStartPicking = (/** @type {any} */ order) => {
-  const s = order.payment_status;
-  if (s === 'Paid') return true;
-  const pay = orderPayment(order);
-  if (!pay.terms || ['Failed', 'Expired', 'Refunded', 'Partially Refunded'].includes(s)) return false;
-  return pay.depositPaid || pay.deposit <= 0;
-};
 
 const uploadProofFileToSupabase = async (/** @type {File} */ file, /** @type {string} */ prefix, /** @type {string} */ orderId) => {
   const fileExt = file.name.split('.').pop();
