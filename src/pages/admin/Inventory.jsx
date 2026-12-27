@@ -22,6 +22,9 @@ export default function Inventory() {
   const [variantToArchive, setVariantToArchive] = useState(/** @type {any} */ (null));
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [successMessage, setSuccessMessage] = useState(/** @type {string | null} */ (null));
+  const [formError, setFormError] = useState('');
+  // The stock row being edited (pencil on a row). Null when the dialog was opened from the toolbar.
+  const [editItem, setEditItem] = useState(/** @type {any} */ (null));
   
   const defaultForm = { 
     variant_id: '', 
@@ -79,7 +82,7 @@ export default function Inventory() {
   // Warehouses (release 13). Before it is run the list is empty and the fields stay free text.
   const { data: warehouses = [] } = useWarehouses();
   const activeWarehouses = warehouses.filter((w) => w.status === 'active');
-  const { data: totalsByVariant = null } = useQuery({
+  const { data: warehouseRows = null } = useQuery({
     queryKey: ['warehouse-stock'],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('warehouse_stock', { p_warehouse_id: null });
@@ -87,8 +90,28 @@ export default function Inventory() {
       return data || [];
     },
     enabled: warehouses.length > 0,
-    select: (rows) => rows.reduce((m, r) => ({ ...m, [r.variant_id]: (m[r.variant_id] || 0) + Number(r.quantity) }), {}),
   });
+  const totalsByVariant = warehouseRows
+    ? warehouseRows.reduce((m, r) => ({ ...m, [r.variant_id]: (m[r.variant_id] || 0) + Number(r.quantity) }), {})
+    : null;
+
+  // A warehouse name that exists (the selects only list active warehouses).
+  const pickWarehouse = (/** @type {string} */ preferred) => {
+    const names = activeWarehouses.map((w) => w.name);
+    return !names.length || names.includes(preferred) ? preferred : names[0];
+  };
+  const websiteWarehouse = activeWarehouses.find((w) => w.kind === 'website')?.name || 'Website';
+
+  // Units of a SKU in one warehouse now; null when it can't be read.
+  const stockAt = (/** @type {string} */ variantId, /** @type {string} */ warehouseName) => {
+    if (!warehouses.length) {
+      const item = stockBalances.find((/** @type {any} */ v) => v.id === variantId);
+      return item ? Number(item.variant_stock_balances?.[0]?.on_hand || 0) : null;
+    }
+    const w = warehouses.find((x) => x.name === warehouseName);
+    if (!w || !warehouseRows) return null;
+    return warehouseRows.filter((r) => r.variant_id === variantId && r.warehouse_id === w.id).reduce((sum, r) => sum + Number(r.quantity), 0);
+  };
   const warehouseField = (value, onChange, className, onlyActive = true) => warehouses.length ? (
     <select value={value} onChange={(e) => onChange(e.target.value)} className={`${className} bg-white`}>
       {(onlyActive ? activeWarehouses : warehouses).map((w) => <option key={w.id} value={w.name}>{w.name}</option>)}
@@ -124,7 +147,10 @@ export default function Inventory() {
       }
 
       let qty = parseInt(form.quantity, 10);
-      if (isNaN(qty) || qty <= 0) throw new Error("Quantity must be a positive number greater than zero.");
+      const isCount = form.movement_type === 'count_correction';
+      if (isCount ? (isNaN(qty) || qty < 0) : (isNaN(qty) || qty <= 0)) {
+        throw new Error(isCount ? "Enter the number of units you counted (0 or more)." : "Quantity must be a positive number greater than zero.");
+      }
 
       if (form.movement_type === 'transfer') {
         if (form.source_warehouse === form.destination_warehouse) throw new Error("Source and Destination warehouses cannot be the same.");
@@ -150,6 +176,16 @@ export default function Inventory() {
           qty = -Math.abs(qty);
         }
 
+        // Set exact count: record the difference between the count and the stock there now.
+        let counted = null;
+        if (isCount) {
+          const current = stockAt(form.variant_id, form.warehouse);
+          if (current === null) throw new Error("Couldn't read the current stock for this warehouse. Refresh and try again.");
+          counted = qty;
+          qty = counted - current;
+          if (qty === 0) throw new Error(`${form.warehouse} already has ${counted}. Nothing to change.`);
+        }
+
         const { data: authData } = await supabase.auth.getUser();
 
         const payload = {
@@ -165,7 +201,7 @@ export default function Inventory() {
           if (error.code === '23505') throw new Error("Duplicate submission prevented.");
           throw error;
         }
-        return payload;
+        return { ...payload, counted };
       }
     },
     onSuccess: (payload) => {
@@ -174,15 +210,22 @@ export default function Inventory() {
       queryClient.invalidateQueries({ queryKey: ['warehouse-stock'] });
       
       const variant = stockBalances.find((/** @type {any} */ v) => v.id === payload.variant_id);
-      setSuccessMessage(`Successfully processed ${payload.movement_type.replace('_', ' ').toUpperCase()} for ${Math.abs(payload.quantity_change)} units of ${variant?.sku || 'the item'}.`);
+      const sku = variant?.sku || 'the item';
+      const change = `${payload.quantity_change > 0 ? '+' : ''}${payload.quantity_change}`;
+      setSuccessMessage(payload.movement_type === 'count_correction'
+        ? `${sku} at ${payload.warehouse} is now ${payload.counted} (${change}).`
+        : payload.movement_type === 'transfer'
+          ? `Moved ${payload.quantity_change} units of ${sku} from ${payload.source_warehouse} to ${payload.destination_warehouse}.`
+          : `Recorded ${change} units of ${sku} at ${payload.warehouse}.`);
       
       setTimeout(() => {
         setSuccessMessage(null);
         setIsModalOpen(false);
+        setEditItem(null);
         setForm(defaultForm);
       }, 2500);
     },
-    onError: (err) => alert(err.message)
+    onError: (err) => setFormError(err.message || 'Could not record this movement.')
   });
 
   // MUTATION: Safe Archival
@@ -198,11 +241,26 @@ export default function Inventory() {
     onError: (err) => alert("Failed to archive SKU: " + err.message)
   });
 
-  const openModal = (/** @type {string} */ type = 'receipt', /** @type {string} */ prefillVariantId = '') => {
-    setForm({ ...defaultForm, movement_type: type, variant_id: prefillVariantId });
+  const openModal = (/** @type {string} */ type = 'receipt', /** @type {string} */ prefillVariantId = '', /** @type {any} */ item = null) => {
+    setForm({
+      ...defaultForm,
+      movement_type: type,
+      variant_id: prefillVariantId,
+      warehouse: pickWarehouse(item ? websiteWarehouse : defaultForm.warehouse),
+      source_warehouse: pickWarehouse(defaultForm.source_warehouse),
+      destination_warehouse: pickWarehouse(defaultForm.destination_warehouse),
+    });
+    setEditItem(item);
+    setFormError('');
     setIdempotencyKey(generateIdempotencyKey());
     setIsModalOpen(true);
+    // Fresh numbers for "Set exact count"
+    queryClient.invalidateQueries({ queryKey: ['warehouse-stock'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-inventory-balances'] });
   };
+  // Pencil on a row: edit that SKU's stock here, starting with "Set exact count".
+  const openEdit = (/** @type {any} */ item) => openModal('count_correction', item.id, item);
+  const closeModal = () => { setIsModalOpen(false); setEditItem(null); setFormError(''); };
 
   const filteredBalances = stockBalances.filter((/** @type {any} */ item) => {
     if (!searchQuery) return true;
@@ -221,7 +279,7 @@ export default function Inventory() {
             <p className="text-sm text-slate-500 mt-1">Manage stock levels, transfers, batch provenance, and view immutable ledger movements.</p>
           </div>
           <div className="flex items-center gap-3">
-            <button onClick={() => openModal('adjustment')} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 rounded font-medium text-sm hover:bg-slate-50 transition-colors shadow-sm">
+            <button onClick={() => openModal('count_correction')} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 rounded font-medium text-sm hover:bg-slate-50 transition-colors shadow-sm">
               <FileDigit size={16} /> Adjust
             </button>
             <button onClick={() => openModal('transfer')} className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 rounded font-medium text-sm hover:bg-slate-50 transition-colors shadow-sm">
@@ -297,12 +355,9 @@ export default function Inventory() {
                       
                       <td className="px-6 py-4">
                         <div className="flex items-center justify-end gap-2">
-                          <button onClick={() => openModal('adjustment', item.id)} className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors" title="Adjust Stock">
-                            <FileDigit size={16} />
-                          </button>
-                          <Link to="/products" className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors" title="Edit SKU Definition in Products">
+                          <button onClick={() => openEdit(item)} className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors" title="Edit stock" aria-label={`Edit stock for ${item.sku}`}>
                             <Edit size={16} />
-                          </Link>
+                          </button>
                           <button onClick={() => setVariantToArchive(item)} className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors" title="Archive / Deactivate SKU">
                             <Archive size={16} />
                           </button>
@@ -396,17 +451,40 @@ export default function Inventory() {
               <>
                 <div className="flex items-center justify-between p-6 border-b border-slate-200 bg-slate-50 sticky top-0 z-10">
                   <h2 className="text-lg font-bold text-slate-900 uppercase flex items-center gap-2">
-                    {form.movement_type === 'receipt' ? <><Plus size={18}/> Receive Stock</> : 
+                    {editItem ? <><Edit size={18}/> Edit Stock</> :
+                     form.movement_type === 'receipt' ? <><Plus size={18}/> Receive Stock</> : 
                      form.movement_type === 'transfer' ? <><ArrowRightLeft size={18}/> Transfer Stock</> : 
                      <><FileDigit size={18}/> Adjust Stock</>}
                   </h2>
-                  <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-700 transition-colors"><X size={20} /></button>
+                  <button onClick={closeModal} className="text-slate-400 hover:text-slate-700 transition-colors"><X size={20} /></button>
                 </div>
                 
                 <div className="p-6 space-y-6">
                   <div className="space-y-4">
                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 pb-2">Core Details</h3>
                     
+                    {editItem ? (() => {
+                      const live = stockBalances.find((/** @type {any} */ v) => v.id === editItem.id) || editItem;
+                      const b = live.variant_stock_balances?.[0] || {};
+                      const thumb = editItem.images?.[0] || editItem.products?.image;
+                      return (
+                        <div className="flex flex-wrap items-center gap-4 p-4 rounded-lg border border-slate-200 bg-slate-50">
+                          <div className="w-12 h-12 rounded bg-white border border-slate-200 overflow-hidden shrink-0">
+                            {thumb ? <img src={thumb} alt="" className="w-full h-full object-cover" /> : <Package size={18} className="m-auto mt-3 text-slate-400" />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-mono text-xs font-bold text-slate-700">{editItem.sku}</p>
+                            <p className="font-medium text-slate-900 truncate">{editItem.products?.name}</p>
+                            <p className="text-[11px] text-slate-500 uppercase">{[editItem.size, editItem.scent].filter(Boolean).join(' · ')}</p>
+                          </div>
+                          <div className="flex gap-4 text-center">
+                            <div><p className="text-[10px] font-bold uppercase text-blue-700">{totalsByVariant ? 'Website' : 'Available'}</p><p className="text-lg font-bold text-slate-900">{b.available || 0}</p></div>
+                            <div><p className="text-[10px] font-bold uppercase text-slate-600">{totalsByVariant ? 'All warehouses' : 'On hand'}</p><p className="text-lg font-bold text-slate-900">{totalsByVariant ? (totalsByVariant[live.id] || 0) : (b.on_hand || 0)}</p></div>
+                          </div>
+                          <Link to="/products" className="basis-full text-xs font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2">Edit name, price or photos in Products</Link>
+                        </div>
+                      );
+                    })() : (
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Select Product SKU</label>
                       <select value={form.variant_id} onChange={(e) => setForm({...form, variant_id: e.target.value})} className="w-full border border-slate-300 rounded p-3 text-sm bg-white outline-none focus:border-slate-500">
@@ -418,6 +496,7 @@ export default function Inventory() {
                         ))}
                       </select>
                     </div>
+                    )}
 
                     <div className="grid grid-cols-2 gap-4">
                       {form.movement_type === 'transfer' ? (
@@ -440,9 +519,10 @@ export default function Inventory() {
                               onChange={(e) => setForm({...form, movement_type: e.target.value})} 
                               className={`w-full border rounded p-3 text-sm bg-white outline-none focus:border-slate-500 font-semibold ${form.movement_type === 'receipt' ? 'border-emerald-300 text-emerald-800' : 'border-slate-300'}`}
                             >
-                              <option value="receipt">Receipt (Add Stock)</option>
-                              <option value="damage">Damage (Remove Stock)</option>
-                              <option value="count_correction">Count Correction</option>
+                              <option value="count_correction">Set exact count (recount)</option>
+                              <option value="receipt">Add stock (receipt)</option>
+                              <option value="damage">Remove stock (damaged)</option>
+                              <option value="expiry">Remove stock (expired)</option>
                             </select>
                           </div>
                           <div>
@@ -455,17 +535,29 @@ export default function Inventory() {
 
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Quantity</label>
-                        <input type="number" min="1" value={form.quantity} onChange={(e) => setForm({...form, quantity: e.target.value})} placeholder="e.g. 50" className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500 font-mono" />
+                        <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">{form.movement_type === 'count_correction' ? 'Counted quantity' : 'Quantity'}</label>
+                        <input type="number" inputMode="numeric" min={form.movement_type === 'count_correction' ? '0' : '1'} value={form.quantity} onChange={(e) => setForm({...form, quantity: e.target.value})} placeholder={form.movement_type === 'count_correction' ? 'Units on the shelf' : 'e.g. 50'} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500 font-mono" />
+                        {form.movement_type === 'count_correction' && form.variant_id && (() => {
+                          const current = stockAt(form.variant_id, form.warehouse);
+                          const counted = parseInt(form.quantity, 10);
+                          const diff = Number.isNaN(counted) || current === null ? null : counted - current;
+                          return (
+                            <p className="mt-1.5 text-xs text-slate-500">
+                              {current === null ? 'Loading current stock...' : <>Now <strong className="text-slate-800">{current}</strong> at {form.warehouse}.</>}
+                              {diff !== null && diff !== 0 && <> This records <strong className={diff > 0 ? 'text-emerald-700' : 'text-rose-700'}>{diff > 0 ? '+' : ''}{diff}</strong>.</>}
+                              {diff === 0 && <> No change.</>}
+                            </p>
+                          );
+                        })()}
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Reason / Note</label>
-                        <input type="text" value={form.reason} onChange={(e) => setForm({...form, reason: e.target.value})} placeholder={form.movement_type === 'transfer' ? 'e.g. Restocking storefront' : 'e.g. Received weekly shipment'} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500" />
+                        <input type="text" value={form.reason} onChange={(e) => setForm({...form, reason: e.target.value})} placeholder={form.movement_type === 'transfer' ? 'e.g. Restocking storefront' : form.movement_type === 'count_correction' ? 'e.g. Monthly stock count' : form.movement_type === 'receipt' ? 'e.g. Received weekly shipment' : 'e.g. Broken bottles'} className="w-full border border-slate-300 rounded p-3 text-sm outline-none focus:border-slate-500" />
                       </div>
                     </div>
                   </div>
 
-                  <div className={`space-y-4 pt-2 transition-opacity ${form.movement_type === 'receipt' || form.movement_type === 'transfer' ? 'opacity-100 block' : 'opacity-50 hidden md:block'}`}>
+                  <div className={`space-y-4 pt-2 ${form.movement_type === 'receipt' || form.movement_type === 'transfer' ? 'block' : 'hidden'}`}>
                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 pb-2 flex items-center gap-2">
                       <Package size={14} /> Batch & Expiry Provenance
                     </h3>
@@ -503,9 +595,10 @@ export default function Inventory() {
 
                 </div>
 
+                {formError && <p role="alert" className="mx-6 mb-4 text-sm font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{formError}</p>}
                 <div className="p-6 border-t border-slate-200 bg-slate-50 flex justify-end gap-3 sticky bottom-0 z-10">
-                  <button onClick={() => setIsModalOpen(false)} disabled={recordMovementMutation.isPending} className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded transition-colors">Cancel</button>
-                  <button onClick={() => recordMovementMutation.mutate()} disabled={recordMovementMutation.isPending} className={`px-6 py-2.5 text-sm font-medium text-white rounded transition-colors flex items-center gap-2 ${form.movement_type === 'receipt' ? 'bg-emerald-600 hover:bg-emerald-700' : form.movement_type === 'transfer' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-slate-900 hover:bg-slate-800'}`}>
+                  <button onClick={closeModal} disabled={recordMovementMutation.isPending} className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded transition-colors">Cancel</button>
+                  <button onClick={() => { setFormError(''); recordMovementMutation.mutate(); }} disabled={recordMovementMutation.isPending} className={`px-6 py-2.5 text-sm font-medium text-white rounded transition-colors flex items-center gap-2 ${form.movement_type === 'receipt' ? 'bg-emerald-600 hover:bg-emerald-700' : form.movement_type === 'transfer' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-slate-900 hover:bg-slate-800'}`}>
                     {recordMovementMutation.isPending ? <RefreshCcw size={16} className="animate-spin" /> : <Save size={16} />} 
                     Record to Ledger
                   </button>
