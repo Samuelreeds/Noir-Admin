@@ -6,7 +6,8 @@
 //
 // Each preview is drawn at desktop width (DESIGN_WIDTH) and scaled down to fit the card.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Instagram, Facebook, Send, Mail, Phone, MapPin } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Instagram, Facebook, Send, Mail, Phone, MapPin, Sparkles, Heart, FileText, ChevronRight } from 'lucide-react';
+import { storeAsset } from '@/lib/store-asset';
 
 const DESIGN_WIDTH = 1280;
 
@@ -26,6 +27,9 @@ const PREVIEW_CSS = `
 .store-preview[lang="km"] .label-mono,
 .store-preview[lang="km"] [class*="tracking-"] { letter-spacing: normal; text-transform: none; }
 .store-preview[lang="km"] .font-display { line-height: 1.3; }
+.store-preview .noir-serif { font-family: NoirDisplay, Georgia, 'Times New Roman', serif; font-weight: 400; }
+.store-preview[lang="km"] .noir-serif { font-family: 'Kantumruy Pro', ui-sans-serif, system-ui, sans-serif; letter-spacing: 0 !important; line-height: 1.45 !important; }
+.store-preview[lang="km"] .noir-over { letter-spacing: normal; text-transform: none; }
 `;
 
 let assetsAdded = false;
@@ -101,11 +105,212 @@ const TikTokIcon = (props) => (
   </svg>
 );
 
+// --- scent homepage helpers (storefront src/components/store/noir/) ---------------------------
+const S = (name) => `home.scents.${name}`;
+const SCENT_KEYS = ['apple', 'lemon', 'lychee', 'passion'];
+const SCENT_STYLE = {
+  apple: { wash: '#e5f4c6', pos: '0 0' },
+  lemon: { wash: '#ffefb1', pos: '100% 0' },
+  lychee: { wash: '#ffdade', pos: '0 100%' },
+  passion: { wash: '#ffdfbe', pos: '100% 100%' },
+};
+const INK = 'text-[#161614]';
+const SOFT = 'text-[#60605a]';
+
+// In English the last word of a multi-word heading is set in italics, as on the store.
+function Accent({ text, lang, breakLine = false }) {
+  const value = String(text || '').trim();
+  const cut = value.lastIndexOf(' ');
+  if (lang === 'km' || cut < 1) return value;
+  return <>{value.slice(0, cut)}{breakLine ? <br /> : ' '}<em>{value.slice(cut + 1)}</em></>;
+}
+
+const Over = ({ children, className = '' }) => (
+  <p className={`noir-over uppercase tracking-[0.19em] text-[13px] ${className}`}>{children}</p>
+);
+
+// The store's built-in pictures are two sprites (four scents each); an uploaded picture replaces one.
+const spriteStyle = (k, sprite, size) => ({
+  background: `url(${JSON.stringify(storeAsset(`/noir-home/assets/${sprite}`))}) ${SCENT_STYLE[k].pos} / ${size} ${size} no-repeat`,
+  backgroundColor: SCENT_STYLE[k].wash,
+});
+const uploadStyle = (url, k) => ({
+  background: `url(${JSON.stringify(storeAsset(url))}) center / cover no-repeat`,
+  backgroundColor: SCENT_STYLE[k].wash,
+});
+const ScentPhoto = ({ k, v, className = '' }) => {
+  const own = v(S(`${k}_photo`));
+  return <div className={`aspect-square ${className}`} style={own ? uploadStyle(own, k) : spriteStyle(k, 'scents.webp', '200.3%')} />;
+};
+const ScentSplash = ({ k, v, className = '' }) => {
+  const own = v(S(`${k}_splash`));
+  return <div className={`aspect-[4/3] ${className}`} style={own ? uploadStyle(own, k) : spriteStyle(k, 'motion.webp', '200.55%')} />;
+};
+
+const ScentTile = ({ k, v, chip }) => (
+  <div>
+    <div className="relative">
+      <ScentPhoto k={k} v={v} />
+      {chip && <span className="absolute left-3 right-3 bottom-3 bg-white/90 text-center py-2.5 text-sm">{chip}</span>}
+    </div>
+    <div className="flex items-baseline justify-between mt-4 mb-1">
+      <span className="noir-serif text-[30px] tracking-[-0.032em]">{v(S(k))}</span>
+      <span className={`text-sm ${SOFT}`}>Price</span>
+    </div>
+    <span className={`block text-[15px] ${SOFT}`}>{v(S('product'))} · {v(S('vol'))}</span>
+  </div>
+);
+
+const scentPreview = (k) => ({ v }) => {
+  const bottle = storeAsset(v(S(`${k}_bottle`)) || `/noir-home/assets/${k}.jpg`);
+  return (
+    <section className={`bg-white px-14 py-12 ${INK}`}>
+      <div className="flex items-center gap-4 pb-8 mb-10 border-b border-[#deded9]">
+        <img src={storeAsset(`/noir-home/assets/${k}.svg`)} alt="" width="88" height="74" />
+        <span>
+          <span className="block noir-serif text-[30px] tracking-[-0.03em]">{v(S(k))}</span>
+          <span className={`text-[15px] ${SOFT}`}>{v(S(`${k}Hint`))}</span>
+        </span>
+      </div>
+      <div className="grid grid-cols-[1fr_1.55fr_1fr] gap-10 items-start">
+        <div>
+          <Over className={`${SOFT} mb-3`}>Tile</Over>
+          <ScentTile k={k} v={v} />
+        </div>
+        <div>
+          <Over className={`${SOFT} mb-3`}>Slide</Over>
+          {/* As on the store: the splash fills the right side, the text sits on the left. */}
+          <div className="relative h-[330px] overflow-hidden" style={{ backgroundColor: SCENT_STYLE[k].wash }}>
+            <ScentSplash k={k} v={v} className="absolute right-0 top-1/2 -translate-y-1/2 w-[58%]" />
+            <div className="relative h-full flex flex-col justify-center pl-7 w-[46%]">
+              <Over className="mb-3 !text-[11px]">{v(S('product'))}</Over>
+              <h2 className="noir-serif text-[50px] leading-[0.95] tracking-[-0.05em]">{v(S(k))}</h2>
+              <p className="text-[15px] leading-relaxed my-4">{v(S(`${k}Desc`))}</p>
+              <span className="self-start bg-[#161614] text-white px-6 py-3 text-[15px]">{v(S('details'))}</span>
+            </div>
+          </div>
+        </div>
+        <div>
+          <Over className={`${SOFT} mb-3`}>{v(S('bottle'))}</Over>
+          <img src={bottle} alt="" className="w-full aspect-square object-cover bg-[#f5f3ee]" />
+        </div>
+      </div>
+    </section>
+  );
+};
+
 // --- sections --------------------------------------------------------------------------------
 // `v(key)` gives the text the store would show for a site_content key, `sv(column)` a
 // store_settings value.
 
 const previews = {
+  scent_hero: ({ v, lang }) => {
+    const image = storeAsset(v(S('hero_image')));
+    return (
+      <section className={`relative h-[540px] overflow-hidden bg-[#d3f3ff] flex items-center ${INK}`}>
+        {image && <img src={image} alt="" className="absolute inset-0 w-full h-full object-cover" style={{ objectPosition: '65% 48%' }} />}
+        <div className="relative w-[40%] ml-[86px]">
+          <Over className="mb-6">{v(S('homecare'))}</Over>
+          <h1 className="noir-serif text-[96px] leading-[0.92] tracking-[-0.055em]"><Accent text={v(S('product'))} lang={lang} breakLine /></h1>
+          <p className="text-[19px] leading-normal my-6 max-w-[23em]">{v(S('tagline'))}</p>
+          <div className="flex items-center gap-7">
+            <span className="inline-block bg-[#161614] text-white px-8 py-4">{v(S('shopAll'))}</span>
+            <span className="inline-flex items-center gap-2 underline underline-offset-4"><Sparkles size={18} strokeWidth={1.5} />{v(S('finder'))}</span>
+          </div>
+        </div>
+      </section>
+    );
+  },
+
+  ...Object.fromEntries(SCENT_KEYS.map((k) => [`scent_${k}`, scentPreview(k)])),
+
+  scent_collection: ({ v, lang }) => (
+    <section className={`bg-white px-14 py-14 ${INK}`}>
+      <div className="flex items-center justify-between mb-10">
+        <h2 className="noir-serif text-[60px] leading-[1.06] tracking-[-0.045em]"><Accent text={v(S('collection_title'))} lang={lang} /></h2>
+        <div className="flex items-center gap-8">
+          <span className="inline-flex items-center gap-2 underline underline-offset-4"><Sparkles size={18} strokeWidth={1.5} />{v(S('finder'))}</span>
+          <Heart size={24} strokeWidth={1.5} />
+        </div>
+      </div>
+      <div className="grid grid-cols-4 gap-6">
+        {SCENT_KEYS.map((k, i) => (
+          <div key={k}>
+            <ScentTile k={k} v={v} chip={i === 0 ? v(S('view')) : null} />
+            {i === 3 && <span className="block mt-2 text-[15px] font-semibold text-[#7a3a12]">{v(S('out'))}</span>}
+          </div>
+        ))}
+      </div>
+    </section>
+  ),
+
+  scent_finder: ({ v }) => {
+    const Choice = ({ children }) => (
+      <div className="flex items-center gap-4 border border-[#deded9] px-5 py-4 my-3 text-[17px]">
+        <span className="flex-1">{children}</span><ChevronRight size={18} />
+      </div>
+    );
+    return (
+      <section className={`bg-[#f5f3ee] px-14 py-12 grid grid-cols-3 gap-6 ${INK}`}>
+        <div className="bg-white p-8">
+          <Over className="mb-4">{v(S('finder'))} · 1 / 2</Over>
+          <h2 className="noir-serif text-[36px] leading-tight tracking-[-0.03em] mb-4">{v(S('quizQ'))}</h2>
+          <Choice>{v(S('fresh'))}</Choice>
+          <Choice>{v(S('sweet'))}</Choice>
+        </div>
+        <div className="bg-white p-8">
+          <Over className="mb-4">{v(S('finder'))} · 2 / 2</Over>
+          <h2 className="noir-serif text-[36px] leading-tight tracking-[-0.03em] mb-4">{v(S('secondQ'))}</h2>
+          <Choice>{v(S('tart'))}</Choice>
+          <Choice>{v(S('citrus'))}</Choice>
+          <p className={`text-sm ${SOFT} mt-4`}>{v(S('floral'))} · {v(S('tropical'))}</p>
+          <span className="inline-block mt-4 underline underline-offset-4">{v(S('back'))}</span>
+        </div>
+        <div className="bg-white p-8">
+          <Over className="mb-4">{v(S('recommendation'))}</Over>
+          <ScentPhoto k="apple" v={v} className="mb-4" />
+          <h2 className="noir-serif text-[40px] leading-tight tracking-[-0.03em]">{v(S('apple'))}</h2>
+          <span className="inline-block mt-4 underline underline-offset-4">{v(S('again'))}</span>
+        </div>
+      </section>
+    );
+  },
+
+  scent_story: ({ v }) => {
+    const image = storeAsset(v(S('story_image')));
+    return (
+      <section className={`grid grid-cols-2 bg-[#f5f3ee] ${INK}`}>
+        <div className="relative min-h-[560px] bg-[#e7e4dc]">
+          {image && <img src={image} alt="" className="absolute inset-0 w-full h-full object-cover" />}
+        </div>
+        <div className="self-center mx-20 my-16 max-w-[34rem]">
+          <Over>{v(S('story'))}</Over>
+          <h2 className="noir-serif text-[60px] leading-[1.06] tracking-[-0.045em] mt-6 mb-8">{v(S('storyTitle'))}</h2>
+          <p className="text-[17px] leading-[1.65] mb-4">{v(S('intro'))}</p>
+          <p className="text-[17px] leading-[1.65] mb-6">{v(S('storyBody'))}</p>
+          <span className="inline-flex items-center gap-3 border-b border-[#161614] pb-1">
+            <FileText size={18} strokeWidth={1.5} />{v(S('profile'))}<small className={SOFT}>{v(S('pdf'))}</small>
+          </span>
+        </div>
+      </section>
+    );
+  },
+
+  scent_trade: ({ v }) => {
+    const image = storeAsset(v(S('trade_image')));
+    return (
+      <section className="relative grid place-items-center min-h-[440px] bg-[#151412] text-white text-center px-6 py-16 overflow-hidden">
+        {image && <img src={image} alt="" className="absolute inset-0 w-full h-full object-cover opacity-[0.86]" />}
+        <div className="relative max-w-[40rem]">
+          <Over>{v(S('trade'))}</Over>
+          <h2 className="noir-serif text-[60px] leading-[1.06] tracking-[-0.045em] my-6">{v(S('tradeTitle'))}</h2>
+          <p className="text-[17px] leading-[1.65] mb-8">{v(S('tradeBody'))}</p>
+          <span className="inline-block bg-white text-[#161614] px-8 py-4">{v(S('apply'))}</span>
+        </div>
+      </section>
+    );
+  },
+
   hero: ({ v }) => (
     <div className="flex flex-col items-center justify-center text-center py-16 px-6 bg-white">
       <h1 className="font-display text-4xl tracking-[-0.03em] max-w-4xl whitespace-pre-wrap">{v('home.hero.heading')}</h1>
@@ -155,7 +360,7 @@ const previews = {
   ),
 
   promo: ({ v }) => {
-    const image = v('home.promo.image');
+    const image = storeAsset(v('home.promo.image'));
     return (
       <section className="relative overflow-hidden">
         <div className="relative h-[620px] bg-[#262626]">
@@ -187,7 +392,7 @@ const previews = {
   ),
 
   about_top: ({ v }) => {
-    const image = v('about.image');
+    const image = storeAsset(v('about.image'));
     return (
       <section className={`grid grid-cols-2 min-h-[620px] border-b ${HAIRLINE} bg-white`}>
         <div className={`flex flex-col justify-center p-14 border-r ${HAIRLINE}`}>
@@ -397,7 +602,7 @@ export default function StorefrontPreview({ kind, v, sv, lang, hidden }) {
     <div className="relative border border-slate-200 rounded-md overflow-hidden bg-white">
       <Scaled>
         <div className="store-preview" lang={lang}>
-          <Preview v={v} sv={sv} />
+          <Preview v={v} sv={sv} lang={lang} />
         </div>
       </Scaled>
       {hidden && (

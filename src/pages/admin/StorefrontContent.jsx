@@ -11,20 +11,147 @@ import { useAdminAccess } from '@/lib/useAdminAccess';
 import { fetchSiteContent, updateContent, updateStoreSettings, uploadSiteAsset } from '@/lib/site-content-api';
 import StorefrontPreview from '@/components/admin/StorefrontPreview';
 import PastEventsManager from '@/components/admin/PastEventsManager';
+import { storeAsset } from '@/lib/store-asset';
 
 const TEXT_TYPES = ['text', 'textarea', 'markdown', 'list', 'url'];
 
+// The scent homepage (storefront src/components/store/noir/NoirCollection.jsx). Its text and
+// pictures are the home.scents.* rows; a few rarely changed screen-reader labels stay in
+// "All settings".
+const S = (name) => `home.scents.${name}`;
+const SCENTS = [['apple', 'Green Apple'], ['lemon', 'Lemon'], ['lychee', 'Lychee'], ['passion', 'Passion']];
+
 // Fields come from site_content (`key`) or from the store_settings row (`store`: column name).
 // `hide: true` means an empty box hides the item on the store instead of using the default.
+// `builtIn: true` (pictures) means an empty value shows the store's built-in illustration.
 const PAGES = [
   {
     id: 'home',
     title: 'Homepage',
     groups: [
       {
+        title: 'Scent homepage',
+        hint: 'The homepage with the four scents. Turn it off to show the original homepage instead (see Original homepage).',
+        toggle: S('enabled'),
+        toggleLabels: ['Shown on store', 'Off: original homepage shown'],
+        fields: [
+          { key: S('extra_sections'), label: 'Also show the original homepage sections below the scents', hint: 'Shows the sections that are switched on under Original homepage.' },
+        ],
+      },
+      {
+        title: 'Welcome banner',
+        preview: 'scent_hero',
+        hint: 'The first slide at the top of the homepage. The next four slides show each scent (edit them below).',
+        fields: [
+          { key: S('hero_image'), label: 'Picture', hint: 'Wide picture, about 1944 × 809 px. The text sits over its left side.' },
+          { key: S('homecare'), label: 'Small label above the heading' },
+          { key: S('product'), label: 'Heading (product name)', hint: 'Also shown on the product tiles. In English the last word goes on a second line in italics.' },
+          { key: S('tagline'), label: 'Text under the heading' },
+          { key: S('shopAll'), label: 'Button text' },
+          { key: S('finder'), label: 'Scent finder button text', hint: 'Also used beside the collection heading and at the top of the finder.' },
+          { key: S('details'), label: 'Button on each scent slide' },
+        ],
+      },
+      ...SCENTS.map(([k, name]) => ({
+        title: name,
+        preview: `scent_${k}`,
+        hint: `The ${name} slide, product tile and quick view.`,
+        collapsed: true,
+        fields: [
+          { key: S(k), label: 'Name' },
+          { key: S(`${k}Hint`), label: 'Short description', hint: 'Under the name in the row of fruit pictures.' },
+          { key: S(`${k}Desc`), label: 'Description', hint: 'On the scent slide and in the quick view.' },
+          { key: S(`${k}_photo`), label: 'Scent picture', builtIn: true, hint: 'Square. On the product tile and the Scent tab of the quick view.' },
+          { key: S(`${k}_splash`), label: 'Splash picture', builtIn: true, hint: '4:3. On this scent\'s slide, when a shopper points at the tile, and on the Splash tab.' },
+          { key: S(`${k}_bottle`), label: 'Bottle picture', hint: 'Square bottle photo on the Bottle tab of the quick view.' },
+        ],
+      })),
+      {
+        title: 'The Collection',
+        preview: 'scent_collection',
+        hint: 'The four product tiles. Prices, sale prices and stock come from Products and Campaigns.',
+        fields: [
+          { key: S('collection_title'), label: 'Heading', hint: 'In English the last word is shown in italics.' },
+          { key: S('vol'), label: 'Bottle size' },
+          { key: S('view'), label: 'Label shown when pointing at a tile' },
+          { key: S('out'), label: 'Out of stock note' },
+          { key: S('format'), label: 'Line after each description in the quick view' },
+          { key: S('order'), label: 'Quick view button when in stock' },
+          { key: S('check'), label: 'Quick view button when out of stock' },
+          { key: S('styled'), label: 'Quick view tab: scent picture' },
+          { key: S('campaign'), label: 'Quick view tab: splash picture' },
+          { key: S('bottle'), label: 'Quick view tab: bottle picture' },
+        ],
+      },
+      {
+        title: 'Scent finder',
+        preview: 'scent_finder',
+        hint: 'Two questions that suggest a scent. Opens from the homepage and from Find your scent in the menu.',
+        fields: [
+          { key: S('quizQ'), label: 'First question' },
+          { key: S('fresh'), label: 'First answer (leads to Green Apple or Lemon)' },
+          { key: S('sweet'), label: 'Second answer (leads to Lychee or Passion)' },
+          { key: S('secondQ'), label: 'Second question' },
+          { key: S('tart'), label: 'Answer for Green Apple' },
+          { key: S('citrus'), label: 'Answer for Lemon' },
+          { key: S('floral'), label: 'Answer for Lychee' },
+          { key: S('tropical'), label: 'Answer for Passion' },
+          { key: S('recommendation'), label: 'Label above the suggested scent' },
+          { key: S('again'), label: 'Try again button' },
+          { key: S('back'), label: 'Back button' },
+        ],
+      },
+      {
+        title: 'Our story',
+        preview: 'scent_story',
+        hint: 'Picture and text about the company, with a link to the company profile PDF.',
+        fields: [
+          { key: S('story_image'), label: 'Picture', hint: 'Square picture on the left.' },
+          { key: S('story'), label: 'Small label above the heading' },
+          { key: S('storyTitle'), label: 'Heading' },
+          { key: S('intro'), label: 'First paragraph' },
+          { key: S('storyBody'), label: 'Second paragraph' },
+          { key: S('profile'), label: 'Company profile link text' },
+          { key: S('pdf'), label: 'Note beside the link' },
+        ],
+      },
+      {
+        title: 'Wholesale banner',
+        preview: 'scent_trade',
+        hint: 'Dark banner at the bottom of the homepage. The button opens the wholesale application page.',
+        fields: [
+          { key: S('trade_image'), label: 'Background picture' },
+          { key: S('trade'), label: 'Small label above the heading' },
+          { key: S('tradeTitle'), label: 'Heading' },
+          { key: S('tradeBody'), label: 'Text' },
+          { key: S('apply'), label: 'Button text' },
+        ],
+      },
+      {
+        title: 'Saved scents',
+        hint: 'Shoppers tap the heart on a tile to save a scent on their device.',
+        collapsed: true,
+        fields: [
+          { key: S('saved'), label: 'Title of the saved list' },
+          { key: S('noSaved'), label: 'Text when nothing is saved' },
+          { key: S('browse'), label: 'Button under the list' },
+          { key: S('add'), label: 'Heart button name for screen readers (save)' },
+          { key: S('remove'), label: 'Heart button name for screen readers (remove)' },
+          { key: S('savedMsg'), label: 'Message after saving' },
+          { key: S('removedMsg'), label: 'Message after removing' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'home_classic',
+    title: 'Original homepage',
+    note: 'These sections are the original homepage. The store shows them when Scent homepage is off, or below the scents when "Also show the original homepage sections" is on.',
+    groups: [
+      {
         title: 'Welcome banner',
         preview: 'hero',
-        hint: 'The big text over the slideshow at the top of the homepage. Slide images are in General Setup → Slider.',
+        hint: 'The big text over the slideshow at the top of the original homepage. Slide images are in General Setup → Slider.',
         toggle: 'home.hero.enabled',
         fields: [
           { key: 'home.hero.heading', label: 'Heading' },
@@ -498,6 +625,7 @@ export default function StorefrontContent() {
           </nav>
 
           <div className="flex-1 min-w-0 space-y-4">
+            <PageNote page={activePage} byKey={byKey} />
             {activePage.groups.map((g) => (
               <GroupCard key={g.title} group={g} ctx={ctx} />
             ))}
@@ -508,12 +636,37 @@ export default function StorefrontContent() {
   );
 }
 
+const isOn = (row) => !!row && (row.value_en ?? row.default_en) === 'true';
+const hasRows = (group, byKey) => !!(group.toggle && byKey[group.toggle]) || group.fields.some((f) => f.store || byKey[f.key]);
+
+// Notes at the top of a page: what the page is, whether the store shows it, missing settings.
+function PageNote({ page, byKey }) {
+  if (!page.groups.some((g) => hasRows(g, byKey))) {
+    return (
+      <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-lg text-sm">
+        These settings are not in the database yet. Run supabase/sql/site_content_seed.sql from the storefront project in the
+        Supabase SQL Editor, then reload this page.
+      </div>
+    );
+  }
+  if (page.id !== 'home_classic') return null;
+  const scent = byKey[S('enabled')];
+  const visible = !scent || !isOn(scent) || isOn(byKey[S('extra_sections')]);
+  return (
+    <div className={`border px-4 py-3 rounded-lg text-sm ${visible ? 'bg-white border-slate-200 text-slate-600' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+      {page.note}
+      {!visible && <strong className="block mt-1 font-medium">Not on the store right now: the scent homepage is shown instead.</strong>}
+    </div>
+  );
+}
+
 // One section of a storefront page, e.g. "Promotion banner", with its own Save button.
 function GroupCard({ group, ctx }) {
   const { byKey, canEdit, busy, isDirty, storeDirty, saveMany, toggleSection } = ctx;
   const fields = group.fields.filter((f) => f.store || byKey[f.key]);
   const toggleRow = group.toggle && byKey[group.toggle];
-  const shown = toggleRow ? (toggleRow.value_en ?? toggleRow.default_en) === 'true' : true;
+  const shown = toggleRow ? isOn(toggleRow) : true;
+  const [onLabel, offLabel] = group.toggleLabels || ['Shown on store', 'Hidden'];
 
   const dirtyRows = fields.filter((f) => f.key && isDirty(byKey[f.key])).map((f) => byKey[f.key]);
   const dirtyCols = [...new Set(fields.filter((f) => f.store && storeDirty(f.store)).map((f) => f.store))];
@@ -521,6 +674,8 @@ function GroupCard({ group, ctx }) {
   const saving = fields.some((f) => f.key && busy[f.key]);
   const [open, setOpen] = useState(!group.collapsed);
   const [compare, setCompare] = useState('after'); // 'before' = what the store shows now
+
+  if (!fields.length && !toggleRow) return null; // settings not seeded yet
 
   return (
     <section className={`bg-white border rounded-lg ${dirty ? 'border-amber-400' : 'border-slate-200'}`}>
@@ -539,7 +694,7 @@ function GroupCard({ group, ctx }) {
             on={shown}
             disabled={!canEdit || busy[group.toggle]}
             onChange={(on) => toggleSection(group.toggle, on)}
-            label={shown ? 'Shown on store' : 'Hidden'}
+            label={shown ? onLabel : offLabel}
           />
         )}
       </header>
@@ -659,8 +814,22 @@ function SimpleField({ field: f, ctx }) {
   // "Use default" only makes sense where empty means default and a value is saved
   const canReset = canEdit && overridden && !f.hide && !isDirty(r);
 
+  // On/off setting: saved at once, like a section switch.
+  if (r.type === 'boolean') {
+    const on = isOn(r);
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="mr-auto min-w-0">
+          <p className="text-xs font-medium text-slate-700">{f.label}</p>
+          {f.hint && <p className="text-[11px] text-slate-500 mt-0.5">{f.hint}</p>}
+        </div>
+        <Switch on={on} disabled={!canEdit || busy[r.key]} onChange={(v) => ctx.toggleSection(r.key, v)} label={on ? 'On' : 'Off'} />
+      </div>
+    );
+  }
+
   if (r.type === 'image') {
-    const url = en || r.default_en;
+    const url = storeAsset(en || r.default_en);
     return (
       <div>
         <label className="block text-xs font-medium text-slate-700 mb-1">{f.label}</label>
@@ -668,7 +837,9 @@ function SimpleField({ field: f, ctx }) {
           {url ? (
             <img src={url} alt="" className="h-32 max-w-full sm:max-w-xs rounded border border-slate-200 object-contain bg-slate-50" />
           ) : (
-            <div className="h-32 w-48 rounded border border-dashed border-slate-300 flex items-center justify-center text-xs text-slate-400">No picture</div>
+            <div className="h-32 w-48 rounded border border-dashed border-slate-300 flex items-center justify-center text-center px-3 text-xs text-slate-400">
+              {f.builtIn ? 'Built-in illustration (see the preview)' : 'No picture'}
+            </div>
           )}
           {canEdit && (
             <div className="flex flex-col gap-2">
@@ -676,14 +847,15 @@ function SimpleField({ field: f, ctx }) {
                 <UploadCloud size={12} /> {busy[r.key] ? 'Uploading…' : 'Change picture'}
                 <input type="file" accept="image/*" className="hidden" onChange={(e) => { upload(r.key, e.target.files?.[0]); e.target.value = ''; }} />
               </label>
-              {canReset && r.default_en && (
+              {canReset && (r.default_en || f.builtIn) && (
                 <button onClick={() => write(r.key, { value_en: null, value_km: null })} className={`${btn} text-slate-500 hover:text-slate-800`}>
-                  <RotateCcw size={12} /> Use default picture
+                  <RotateCcw size={12} /> {r.default_en ? 'Use default picture' : 'Use built-in illustration'}
                 </button>
               )}
             </div>
           )}
         </div>
+        {f.hint && <p className="text-[11px] text-slate-500 mt-1">{f.hint}</p>}
       </div>
     );
   }
@@ -860,7 +1032,7 @@ function AdvancedField({ row: r, showSection, ctx }) {
     );
   };
 
-  const imageUrl = r.type === 'image' ? en || r.default_en : null;
+  const imageUrl = r.type === 'image' ? storeAsset(en || r.default_en) : null;
 
   return (
     <div className={`bg-white border rounded-lg p-4 ${dirty ? 'border-amber-400' : 'border-slate-200'}`}>
