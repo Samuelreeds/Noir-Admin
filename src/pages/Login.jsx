@@ -100,10 +100,11 @@ export default function Login() {
       if (functionError) throw functionError;
       if (data?.error) throw new Error(data.error);
 
-      const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
-        email: data.email,
-        password: data.password,
-      });
+      // The current telegram-auth function returns a one-time token; older versions
+      // returned a temporary password.
+      const { data: authData, error: signInError } = data?.token_hash
+        ? await supabase.auth.verifyOtp({ token_hash: data.token_hash, type: 'email' })
+        : await supabase.auth.signInWithPassword({ email: data.email, password: data.password });
 
       if (signInError) throw signInError;
       

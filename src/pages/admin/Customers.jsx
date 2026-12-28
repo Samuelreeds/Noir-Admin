@@ -1,6 +1,6 @@
 // @ts-nocheck
 import React, { useState, useEffect } from 'react';
-import { RefreshCcw, Download, Search, Eye, Trash2, Ban, ChevronLeft, ChevronRight, Unlock, ArrowLeft, ExternalLink, Package, UserPlus, X } from 'lucide-react';
+import { RefreshCcw, Download, Search, Eye, Trash2, Ban, ChevronLeft, ChevronRight, Unlock, ArrowLeft, ExternalLink, Package, UserPlus, X, Send } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAdminAccess } from '@/lib/useAdminAccess';
@@ -10,9 +10,42 @@ import { toCSV, downloadCSV } from '@/lib/csv';
 
 const ITEMS_PER_PAGE = 20;
 const KHR_RATE = 4100;
-// Customers added by staff without an email get a placeholder address (admin-users function).
+// Customers added by staff without an email get a placeholder address (admin-users function),
+// and customers who sign in with Telegram get "<telegram id>@telegram.local". Neither is a real inbox.
 const NO_EMAIL_DOMAIN = '@no-email.local';
-const realEmail = (/** @type {string | null | undefined} */ email) => (email && !email.endsWith(NO_EMAIL_DOMAIN) ? email : '');
+const TELEGRAM_EMAIL_DOMAIN = '@telegram.local';
+const realEmail = (/** @type {string | null | undefined} */ email) =>
+  (email && !email.endsWith(NO_EMAIL_DOMAIN) && !email.endsWith(TELEGRAM_EMAIL_DOMAIN) ? email : '');
+/**
+ * The Telegram account a customer signed in with, or null. The username comes from
+ * profiles.telegram_username (release 17 SQL); it is "" when they have none.
+ * @param {any} c  profile row
+ */
+const telegramOf = (c) => {
+  const email = String(c?.email || '');
+  const id = String(c?.telegram_id || (email.endsWith(TELEGRAM_EMAIL_DOMAIN) ? email.slice(0, -TELEGRAM_EMAIL_DOMAIN.length) : ''));
+  if (!/^\d+$/.test(id)) return null;
+  const username = String(c?.telegram_username || '').replace(/^@/, '');
+  return { id, username: /^[A-Za-z0-9_]{4,32}$/.test(username) ? username : '' };
+};
+
+/** "@username" linked to a Telegram chat with the customer, or a note when they have no username. */
+function TelegramContact({ account, className = '' }) {
+  if (!account) return null;
+  if (!account.username) {
+    return (
+      <span className={`inline-flex items-center gap-1 text-slate-500 ${className}`} title={`Telegram ID ${account.id}. They have no public username, so contact them by phone.`}>
+        <Send size={12} aria-hidden="true" /> Telegram, no username
+      </span>
+    );
+  }
+  return (
+    <a href={`https://t.me/${account.username}`} target="_blank" rel="noreferrer" aria-label={`Message @${account.username} on Telegram`}
+      className={`inline-flex items-center gap-1 text-sky-700 hover:underline ${className}`}>
+      <Send size={12} aria-hidden="true" /> @{account.username}
+    </a>
+  );
+}
 const EMPTY_NEW_CUSTOMER = { full_name: '', phone: '', email: '' };
 
 export default function Customers() {
@@ -109,6 +142,7 @@ export default function Customers() {
       'Name': c.full_name || '',
       'Email': realEmail(c.email),
       'Phone': c.phone || '',
+      'Telegram': (() => { const tg = telegramOf(c); return tg ? (tg.username ? '@' + tg.username : `id ${tg.id}`) : ''; })(),
       'Registered': c.created_at ? new Date(c.created_at).toISOString().slice(0, 16).replace('T', ' ') : '',
       'Total Orders': c.totalOrders,
       'Total Spend (USD)': Number(c.totalSpend || 0).toFixed(2),
@@ -158,7 +192,8 @@ export default function Customers() {
   const filteredCustomers = customers.filter((/** @type {any} */ customer) => {
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      const searchString = `${customer.id} ${customer.full_name || ''} ${realEmail(customer.email)} ${customer.phone || ''}`.toLowerCase();
+      const tg = telegramOf(customer);
+      const searchString = `${customer.id} ${customer.full_name || ''} ${realEmail(customer.email)} ${customer.phone || ''} ${tg ? '@' + tg.username + ' telegram' : ''}`.toLowerCase();
       if (!searchString.includes(q)) return false;
     }
     return true;
@@ -317,8 +352,9 @@ export default function Customers() {
               </div>
               <div>
                 <h3 className="text-lg font-bold text-slate-900">{displayName}</h3>
-                <p className="text-xs text-slate-500 mt-1">{realEmail(viewCustomer.email) || 'No email'}</p>
+                {(realEmail(viewCustomer.email) || !telegramOf(viewCustomer)) && <p className="text-xs text-slate-500 mt-1">{realEmail(viewCustomer.email) || 'No email'}</p>}
                 {viewCustomer.phone && <p className="text-xs text-slate-500 mt-0.5">{viewCustomer.phone}</p>}
+                {telegramOf(viewCustomer) && <p className="mt-1"><TelegramContact account={telegramOf(viewCustomer)} className="text-sm font-medium" /></p>}
               </div>
 
               <div className="border-t border-slate-100 pt-6 text-left space-y-4 text-sm">
@@ -432,7 +468,7 @@ export default function Customers() {
             type="text" 
             value={searchQuery} 
             onChange={(e) => setSearchQuery(e.target.value)} 
-            placeholder="Search by name, phone, email, or customer ID..." 
+            placeholder="Search by name, phone, email, Telegram, or customer ID..." 
             className="border border-slate-300 rounded pl-9 pr-4 py-2 text-sm w-full outline-none focus:border-slate-500" 
           />
         </div>
@@ -487,7 +523,8 @@ export default function Customers() {
                         </div>
                         <div>
                           <p className={`font-medium ${isBlocked ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{displayName}</p>
-                          <p className="text-xs text-slate-500">{customer.phone || realEmail(customer.email) || 'No contact info'}</p>
+                          {(customer.phone || realEmail(customer.email) || !telegramOf(customer)) && <p className="text-xs text-slate-500">{customer.phone || realEmail(customer.email) || 'No contact info'}</p>}
+                          <TelegramContact account={telegramOf(customer)} className="text-xs" />
                         </div>
                       </div>
                     </td>
